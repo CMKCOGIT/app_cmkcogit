@@ -1784,18 +1784,22 @@ dialog.confirmacao {
 }
 dialog.confirmacao[open] { display: flex; animation: sino-abre var(--dur-base) var(--ease-out) both; }
 dialog.confirmacao::backdrop { background: rgba(11, 12, 13, 0.45); }
-.confirmacao > header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--neutral-dark); }
+.confirmacao > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-5) var(--space-5) var(--space-2) var(--space-6); }
 .confirmacao > header h2 { margin: 0; font-size: var(--text-xl); }
 .confirmacao > header h2::before { display: none; }
-.confirmacao > header [data-fechar] { flex: none; width: 44px; padding: 0; border-radius: var(--radius-full); }
+.confirmacao > header [data-fechar] { flex: none; width: 36px; min-height: 36px; padding: 0; border-color: transparent; background: transparent; }
+.confirmacao > header [data-fechar]:hover { border-color: var(--neutral-dark); }
+.confirmacao .gaveta-corpo { padding: 0 var(--space-6) var(--space-5); }
 .confirmacao .gaveta-corpo p { color: var(--text-secondary); line-height: 1.55; }
-.confirmacao .gaveta-rodape { justify-content: flex-end; }
+.confirmacao .gaveta-rodape { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); padding: var(--space-4) var(--space-6); }
+.confirmacao .gaveta-rodape > button { width: 100%; min-height: 44px; justify-content: center; text-align: center; }
 @media (max-width: 767.98px) {
   dialog.confirmacao { margin: auto 0 0; width: 100%; border-radius: 2px 2px 0 0; }
   dialog.confirmacao[open] { animation-name: folha-sobe; }
-  .confirmacao > header, .confirmacao .gaveta-corpo, .confirmacao .gaveta-rodape { padding-inline: var(--space-4); }
-  .confirmacao .gaveta-rodape { flex-direction: column-reverse; padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
-  .confirmacao .gaveta-rodape > * { flex: 0 0 auto; width: 100%; }
+  .confirmacao > header { padding: var(--space-4) var(--space-3) var(--space-2) var(--space-4); }
+  .confirmacao .gaveta-corpo { padding: 0 var(--space-4) var(--space-4); }
+  .confirmacao .gaveta-rodape { grid-template-columns: 1fr; padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); }
+  .confirmacao .gaveta-rodape [data-confirmar] { order: -1; }
 }
 
 /* Linha de status (Enviada → Em desenvolvimento) */

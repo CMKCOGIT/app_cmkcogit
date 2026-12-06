@@ -1105,7 +1105,7 @@ function confirmarMonteSuaSolucao() {
     const ok = await confirmarModal({
       titulo: 'Montar uma nova solução?',
       texto: 'Você vai para a página "Monte sua solução" no site da CMK Cogit para escolher o que sua empresa precisa. Suas solicitações continuam salvas aqui na plataforma.',
-      confirmar: 'Ir para Monte sua solução',
+      confirmar: 'Montar solução',
       cancelar: 'Ficar aqui',
       icone: 'adicionar'
     });
