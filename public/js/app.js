@@ -363,7 +363,7 @@ function voltarParaSite() {
   return guardado || veioDoSite || urlSite('');
 }
 function linkWhatsApp(mensagem) {
-  return 'https://wa.me/' + (CFG.whatsapp || '551731983769') + '?text=' + encodeURIComponent(mensagem);
+  return 'https://wa.me/551731983769?text=' + encodeURIComponent(mensagem);
 }
 // Domínio do cliente como link seguro (só http/https)
 function linkDominio(dominio) {
@@ -821,6 +821,7 @@ function montarMenu(perfil) {
   document.body.appendChild(folha);
 
   ligarShell(perfil, todos, m);
+  if (!admin) confirmarMonteSuaSolucao();
   // secundários (sino, tempo real, contador do admin) depois dos dados da página
   depoisDoPrincipal(() => {
     if (perfil) iniciarSino(perfil);
@@ -1055,6 +1056,63 @@ function arrastarParaFechar(folha) {
   };
   alca.addEventListener('pointerup', soltar);
   alca.addEventListener('pointercancel', soltar);
+}
+
+// Confirmação no padrão da plataforma (<dialog> central; folha no celular).
+// Devolve uma Promise: true se confirmou, false se cancelou, fechou no X, no Esc ou clicando fora.
+function confirmarModal({ titulo, texto, confirmar = 'Confirmar', cancelar = 'Cancelar', icone: ic = '' }) {
+  return new Promise((resolver) => {
+    const voltaFoco = document.activeElement;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirmacao';
+    dlg.setAttribute('aria-labelledby', 'confirmacao-titulo');
+    dlg.setAttribute('aria-describedby', 'confirmacao-texto');
+    dlg.innerHTML = `
+      <header><h2 id="confirmacao-titulo">${esc(titulo)}</h2>
+        <button type="button" data-fechar aria-label="Fechar">${icone('fechar')}</button></header>
+      <div class="gaveta-corpo"><p id="confirmacao-texto">${esc(texto)}</p></div>
+      <footer class="gaveta-rodape">
+        <button type="button" data-voltar>${esc(cancelar)}</button>
+        <button type="button" data-primario data-confirmar>${ic ? icone(ic) : ''}${esc(confirmar)}</button>
+      </footer>`;
+    document.body.appendChild(dlg);
+    let resposta = false;
+    const fechar = (ok) => { resposta = ok; dlg.close(); };
+    dlg.querySelector('[data-confirmar]').addEventListener('click', () => fechar(true));
+    dlg.querySelector('[data-voltar]').addEventListener('click', () => fechar(false));
+    dlg.querySelector('[data-fechar]').addEventListener('click', () => fechar(false));
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) fechar(false); });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (!resposta && voltaFoco && typeof voltaFoco.focus === 'function') voltaFoco.focus();
+      resolver(resposta);
+    });
+    dlg.showModal();
+    dlg.querySelector('[data-confirmar]').focus();
+  });
+}
+
+// Cliente: todo link para "Monte sua solução" (menu, botão do celular, atalhos das telas)
+// pergunta antes de sair para o site, para um clique sem querer não tirar a pessoa da plataforma.
+let monteSuaSolucaoLigado = false;
+function confirmarMonteSuaSolucao() {
+  if (monteSuaSolucaoLigado) return; // o menu pode ser remontado (perfil atualizado): um ouvinte só
+  monteSuaSolucaoLigado = true;
+  document.addEventListener('click', async (e) => {
+    const link = e.target.closest?.('a[href*="monte-sua-solucao"]');
+    if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const ok = await confirmarModal({
+      titulo: 'Montar uma nova solução?',
+      texto: 'Você vai para a página "Monte sua solução" no site da CMK Cogit para escolher o que sua empresa precisa. Suas solicitações continuam salvas aqui na plataforma.',
+      confirmar: 'Ir para Monte sua solução',
+      cancelar: 'Ficar aqui',
+      icone: 'adicionar'
+    });
+    if (!ok) return;
+    if (link.target === '_blank') window.open(link.href, '_blank', 'noopener');
+    else window.location.href = link.href;
+  });
 }
 
 // Busca global (Ctrl+K ou "/"): páginas, ações e "buscar X em ..."

@@ -75,6 +75,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--color-navy-900) 
 #menu > ul a[aria-current=page] { background: var(--color-navy-800) !important; color: #F3F3F1 !important; border-left: 2px solid var(--color-brand-300); }
 #menu a:hover { background: var(--color-navy-800) !important; }
 .menu-destaque a { background: #F3F3F1 !important; color: var(--color-brand-600) !important; border-radius: 2px !important; }
+/* o hover genérico do menu (#menu a:hover, fundo grafite) vencia aqui e escondia o texto marinho: botão claro continua claro */
+#menu .menu-destaque a:hover { background: #FFFFFF !important; color: var(--color-brand-700) !important; }
 
 /* ── 7. Telas de acesso (login, cadastro, senha) ───────────────────── */
 body.acesso > main { border: 1px solid var(--color-border); }

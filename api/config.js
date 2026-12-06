@@ -9,7 +9,9 @@ export default function handler(req, res) {
     supabaseUrl: env.SUPABASE_URL || '',
     supabaseAnonKey: env.SUPABASE_ANON_KEY || '',
     siteUrl: (env.SITE_URL || 'https://www.cmkcogit.com.br').replace(/\/+$/, ''),
-    whatsapp: (env.WHATSAPP_SUPORTE || '551731983769').replace(/\D/g, '')
+    // número comercial único da CMK Cogit: (17) 3198-3769. Fixo no código de propósito,
+    // para nenhuma variável de ambiente antiga trocar o número de atendimento.
+    whatsapp: '551731983769'
   };
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
