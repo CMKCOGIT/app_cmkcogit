@@ -183,6 +183,11 @@
       ? 'O link do e-mail expirou ou já foi usado. Se a conta já foi confirmada, é só entrar. Se não, entre com e-mail e senha para pedir um novo link.'
       : traduzirErroGoogle(ERRO_RETORNO_AUTH), true);
   }
+  // Link de e-mail aberto sem estar logado (ex.: 1º link da troca de e-mail): explica o que falta
+  if (!ERRO_RETORNO_AUTH && AVISO_RETORNO_AUTH) {
+    history.replaceState(null, '', window.location.pathname);
+    mensagem(textoAvisoRetornoAuth(AVISO_RETORNO_AUTH));
+  }
   try { sessionStorage.removeItem(CHAVE_MODO_GOOGLE); } catch (_) {}
 
   // Já está logado (inclusive voltando do Google)? Segue direto. As páginas internas

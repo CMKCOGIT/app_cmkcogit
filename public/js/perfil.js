@@ -31,6 +31,15 @@
   document.getElementById('falar-conosco').href = linkWhatsApp(`Olá! Sou ${perfil.nome || 'cliente'} (${perfil.email || ''}) e preciso de ajuda com minha conta na plataforma COGIT.`);
   if (ehAdmin(perfil)) document.getElementById('perfil-rotulo').textContent = 'Painel de gestão';
   ligarAbas();
+  // Voltou de um link de troca de e-mail: diz o que aconteceu (antes a página abria sem
+  // explicação e parecia que o link "não tinha feito nada"). Abre a aba Segurança.
+  if (AVISO_RETORNO_AUTH || ERRO_RETORNO_AUTH) {
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    document.getElementById('aba-seguranca')?.click(); // antes da mensagem: trocar de aba limpa os avisos
+    if (ERRO_RETORNO_AUTH) mostrarErro(TEXTO_LINK_EMAIL_INVALIDO);
+    else if (AVISO_RETORNO_AUTH.tipo === 'email_change') toast(textoAvisoRetornoAuth(AVISO_RETORNO_AUTH));
+    else avisar(textoAvisoRetornoAuth(AVISO_RETORNO_AUTH));
+  }
   carregarNotificacoes();
   mostrarAceite();
 
@@ -167,7 +176,9 @@
     }
     e.target.reset();
     if (data && data.user) mostrarEmail(data.user);
-    avisar('Enviamos um link de confirmação para ' + email + '. Confira também o e-mail atual: por segurança, a troca pode pedir confirmação nos dois.');
+    // "Secure email change" ligado no Supabase: um link vai para o e-mail novo e outro para o atual
+    avisar('Enviamos dois links de confirmação: um para o novo e-mail (' + email + ') e outro para o atual (' + (sessao.user.email || 'o e-mail de hoje') +
+      '). Clique nos dois: a troca só acontece depois das duas confirmações. Se pedir a troca de novo, só valem os links do pedido mais recente.');
   });
 
   // senha: confere a atual antes de trocar. Conta criada só pelo Google não tem senha:

@@ -6,7 +6,7 @@
   <meta name="x-apple-disable-message-reformatting">
   <meta name="color-scheme" content="light only">
   <meta name="supported-color-schemes" content="light">
-  <title>Confirme seu novo e-mail | CMKCOGIT</title>
+  <title>Confirme a troca de e-mail | CMKCOGIT</title>
   <style>
     @media (max-width: 620px) {
       .cartao { width: 100% !important; }
@@ -17,7 +17,7 @@
   </style>
 </head>
 <body style="margin:0;padding:0;background:#F3F3F1;-webkit-text-size-adjust:100%;">
-  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F3F3F1;">Confirme a troca do e-mail de acesso da sua conta CMKCOGIT.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F3F3F1;">Confirme a troca do e-mail de acesso: um link vai para o e-mail atual e outro para o novo.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F3F1" style="background:#F3F3F1;">
     <tr>
       <td align="center" style="padding:40px 16px;">
@@ -34,12 +34,12 @@
           <tr>
             <td class="miolo" bgcolor="#FFFFFF" style="background:#FFFFFF;padding:44px 40px 36px;border:1px solid #D9DAD6;border-top:0;">
               <p style="margin:0 0 14px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#1A2C52;">Segurança da conta</p>
-              <h1 class="titulo" style="margin:0 0 18px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:30px;font-weight:700;line-height:1.15;letter-spacing:-0.5px;color:#121314;">Confirme seu novo e-mail</h1>
-              <p style="margin:0 0 24px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.65;color:#55595E;">Recebemos um pedido para trocar o e-mail de acesso da conta <strong style="color:#121314;">{{ .Email }}</strong> para <strong style="color:#121314;">{{ .NewEmail }}</strong>. Confirme no botão abaixo para concluir a troca.</p>
+              <h1 class="titulo" style="margin:0 0 18px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:30px;font-weight:700;line-height:1.15;letter-spacing:-0.5px;color:#121314;">Confirme a troca de e-mail</h1>
+              <p style="margin:0 0 24px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.65;color:#55595E;">Recebemos um pedido para trocar o e-mail de acesso da conta <strong style="color:#121314;">{{ .Email }}</strong> para <strong style="color:#121314;">{{ .NewEmail }}</strong>. Por segurança, enviamos um link de confirmação para o e-mail atual e outro para o novo: a troca só é concluída depois que <strong style="color:#121314;">os dois</strong> forem confirmados.</p>
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 28px;">
                 <tr>
                   <td bgcolor="#1A2C52" style="background:#1A2C52;border-radius:2px;">
-                    <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:16px 28px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;line-height:1;color:#FFFFFF;text-decoration:none;border-radius:2px;">Confirmar novo e-mail &rarr;</a>
+                    <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:16px 28px;font-family:'Satoshi','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;line-height:1;color:#FFFFFF;text-decoration:none;border-radius:2px;">Confirmar a troca &rarr;</a>
                   </td>
                 </tr>
               </table>
