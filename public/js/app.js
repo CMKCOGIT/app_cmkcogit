@@ -41,6 +41,56 @@ const ERRO_RETORNO_AUTH = (function () {
   };
 })();
 
+// Aviso (não é erro) que o Supabase devolve na volta de um link de e-mail, lido antes de o
+// cliente do Supabase limpar a URL. Troca de e-mail com "Secure email change" (ligado no
+// projeto): o Supabase manda um link para o e-mail ATUAL e outro para o NOVO. O primeiro
+// clicado volta com #message=Confirmation link accepted. Please proceed to confirm link
+// sent to the other email; o segundo conclui a troca e volta com type=email_change.
+const AVISO_RETORNO_AUTH = (function () {
+  const params = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const mensagem = hash.get('message') || params.get('message') || '';
+  const tipo = hash.get('type') || params.get('type') || '';
+  if (!mensagem && tipo !== 'email_change') return null;
+  return { mensagem, tipo };
+})();
+function textoAvisoRetornoAuth(aviso) {
+  if (!aviso) return '';
+  if (/other email/i.test(aviso.mensagem)) {
+    return 'Primeiro link confirmado! Falta só o outro: por segurança, enviamos um link para o e-mail atual e outro para o novo. A troca acontece depois que você clicar nos dois.';
+  }
+  if (aviso.tipo === 'email_change') return 'E-mail alterado! A partir de agora, entre na plataforma com o novo e-mail.';
+  return aviso.mensagem;
+}
+// Erro na URL faz o supabase-js APAGAR a sessão aberta ao iniciar: clicar, logado, num link
+// de e-mail que não vale mais (ex.: de um pedido de troca anterior) deslogava a pessoa.
+// O erro já foi lido acima (ERRO_RETORNO_AUTH): sai da URL antes de criar o cliente.
+if (ERRO_RETORNO_AUTH) {
+  const semErro = (texto) => {
+    const p = new URLSearchParams(texto);
+    ['error', 'error_code', 'error_description', 'sb'].forEach((k) => p.delete(k));
+    return p.toString();
+  };
+  const busca = semErro(window.location.search.slice(1));
+  const fragmento = semErro(window.location.hash.slice(1));
+  history.replaceState(null, '', window.location.pathname + (busca ? '?' + busca : '') + (fragmento ? '#' + fragmento : ''));
+}
+// Leva o erro/aviso do link para o login quando a página exige login
+function retornoAuthParaLogin() {
+  const p = new URLSearchParams();
+  if (ERRO_RETORNO_AUTH) {
+    p.set('error', ERRO_RETORNO_AUTH.codigo);
+    if (ERRO_RETORNO_AUTH.detalhe) p.set('error_code', ERRO_RETORNO_AUTH.detalhe);
+    if (ERRO_RETORNO_AUTH.descricao) p.set('error_description', ERRO_RETORNO_AUTH.descricao);
+  } else if (AVISO_RETORNO_AUTH && AVISO_RETORNO_AUTH.mensagem) {
+    p.set('message', AVISO_RETORNO_AUTH.mensagem);
+  }
+  const s = p.toString();
+  return s ? '#' + s : '';
+}
+// Link de troca de e-mail que não vale mais (já usado, vencido ou de um pedido substituído)
+const TEXTO_LINK_EMAIL_INVALIDO = 'Este link não vale mais: ele já foi usado, venceu ou é de um pedido de troca anterior (a cada novo pedido, só os links do e-mail mais recente funcionam). Confira o e-mail atual da conta abaixo e, se precisar, peça a troca de novo.';
+
 const db = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -560,7 +610,7 @@ async function protegerPagina() {
   if (!sessao) {
     limparPerfilCache();
     // link do e-mail vencido: leva o motivo para o login explicar
-    window.location.replace('login.html' + (ERRO_RETORNO_AUTH ? (window.location.hash || window.location.search) : ''));
+    window.location.replace('login.html' + retornoAuthParaLogin());
     return null;
   }
   // Troca de tela rápida: com o perfil desta aba em memória, a página já monta e
