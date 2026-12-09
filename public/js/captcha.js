@@ -21,7 +21,8 @@ const Captcha = (function () {
   const CHAVE = (window.COGIT_CONFIG && window.COGIT_CONFIG.turnstileSiteKey) || '';
   const API = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=cogitTurnstileCarregou';
   const ESPERA_MS = 25000; // tempo máximo esperando um token (sem desafio interativo)
-  const ESPERA_APOS_ERRO_MS = 5000; // depois de um erro da Cloudflare, espera a nova tentativa só um pouco
+  const ESPERA_APOS_ERRO_MS = 7000; // depois de um erro da Cloudflare, espera a nova tentativa só um pouco
+  const INTERVALO_NOVA_TENTATIVA_MS = 1500; // o Turnstile tenta de novo sozinho (o padrão dele é 8 s)
 
   const MSG_FALHA = 'Não conseguimos fazer a verificação de segurança. Recarregue a página e tente de novo, ou use "Continuar com Google".';
   const MSG_CONFIG = 'A verificação de segurança está indisponível neste endereço. Use "Continuar com Google" ou fale com a gente pelo WhatsApp.';
@@ -104,6 +105,7 @@ const Captcha = (function () {
           theme: 'light',
           language: 'pt-br',
           retry: 'auto',
+          'retry-interval': INTERVALO_NOVA_TENTATIVA_MS,
           'refresh-expired': 'auto',
           callback(t) {
             token = t;
@@ -134,15 +136,44 @@ const Captcha = (function () {
               if (window.console) console.error('Turnstile: erro de configuração ' + codigo + ' (confira a site key e os domínios do widget na Cloudflare).');
             }
             // demais erros: o próprio Turnstile tenta de novo (retry: auto); quem está
-            // esperando aguarda só mais um pouco e recebe a mensagem, sem travar a tela
+            // esperando aguarda só mais um pouco e recebe a mensagem, sem travar a tela.
+            // O prazo curto é armado UMA vez: se a Cloudflare seguir falhando a cada
+            // nova tentativa, reiniciar o prazo a cada erro deixaria a tela presa.
             comErro = true;
             interativo = false;
-            esperando.forEach(armarTempo);
+            esperando.forEach((w) => {
+              if (w.prazoDeErro) return;
+              w.prazoDeErro = true;
+              armarTempo(w);
+            });
             return true;
           }
         });
       }).finally(() => { montando = null; });
       return montando;
+    }
+
+    function reiniciar() {
+      token = '';
+      if (id !== null && window.turnstile) {
+        try { window.turnstile.reset(id); } catch (_) {}
+      }
+    }
+
+    async function esperarToken() {
+      await montar();
+      if (erroFatal) throw erroFatal;
+      const ts = window.turnstile;
+      const pronto = token || ts.getResponse(id) || '';
+      if (pronto && !ts.isExpired(id)) return pronto;
+      // a última tentativa falhou: pede outra já, sem esperar o ciclo automático
+      if (comErro) reiniciar();
+      return new Promise((ok, falha) => {
+        const w = { ok, falha, timer: null };
+        esperando.push(w);
+        armarTempo(w);
+        if (interativo && aoPedirInteracao) aoPedirInteracao();
+      });
     }
 
     return {
@@ -155,27 +186,22 @@ const Captcha = (function () {
       },
 
       // Devolve um token válido (espera ficar pronto). Sem site key: undefined.
+      // Se a Cloudflare falhar no meio do caminho, pede um desafio novo e tenta
+      // mais uma vez antes de desistir (falhas assim costumam ser momentâneas).
       async token() {
         if (!CHAVE) return undefined;
-        await montar();
-        if (erroFatal) throw erroFatal;
-        const ts = window.turnstile;
-        const pronto = token || ts.getResponse(id) || '';
-        if (pronto && !ts.isExpired(id)) return pronto;
-        return new Promise((ok, falha) => {
-          const w = { ok, falha, timer: null };
-          esperando.push(w);
-          armarTempo(w);
-          if (interativo && aoPedirInteracao) aoPedirInteracao();
-        });
+        try {
+          return await esperarToken();
+        } catch (erro) {
+          if (erroFatal || !comErro) throw erro;
+          reiniciar();
+          return esperarToken();
+        }
       },
 
       // Token já foi usado numa chamada ao Supabase: gera o próximo.
       usado() {
-        token = '';
-        if (id !== null && window.turnstile) {
-          try { window.turnstile.reset(id); } catch (_) {}
-        }
+        reiniciar();
       }
     };
   }

@@ -142,10 +142,10 @@
     const botao = e.target.querySelector('button');
     botao.disabled = true;
     const { error } = await db.from('profiles').update({ nome: novoNome, telefone: fone || null }).eq('id', perfil.id);
-    if (error) { botao.disabled = false; return mostrarErro('Não foi possível salvar: ' + error.message); }
+    if (error) { botao.disabled = false; return mostrarErro(erroTemporario(error) ? TEXTO_ERRO_TEMPORARIO : 'Não foi possível salvar: ' + error.message); }
     if (novoDoc) {
       const r = await db.rpc('salvar_documento', { p_documento: novoDoc });
-      if (r.error) { botao.disabled = false; return mostrarErro('Não foi possível salvar o CPF/CNPJ: ' + r.error.message); }
+      if (r.error) { botao.disabled = false; return mostrarErro(erroTemporario(r.error) ? TEXTO_ERRO_TEMPORARIO : 'Não foi possível salvar o CPF/CNPJ: ' + r.error.message); }
       docMascarado = mascararDocumento(novoDoc);
       documento.value = docMascarado;
     }
@@ -172,6 +172,7 @@
       const t = String(error.message).toLowerCase();
       return mostrarErro(t.includes('already') ? 'Esse e-mail já é usado por outra conta.'
         : t.includes('for security purposes') || t.includes('rate') ? 'Por segurança, aguarde um pouco antes de pedir outra troca.'
+        : erroTemporario(error) ? TEXTO_ERRO_EMAIL_TEMPORARIO
         : 'Não foi possível trocar o e-mail: ' + error.message);
     }
     e.target.reset();
@@ -235,6 +236,7 @@
       return mostrarErro(t.includes('reauthenticat') || t.includes('recent')
         ? 'Por segurança, saia e entre de novo na conta e tente outra vez.'
         : t.includes('different') ? 'A nova senha precisa ser diferente da atual.'
+        : erroTemporario(error) ? TEXTO_ERRO_TEMPORARIO
         : 'Não foi possível alterar a senha: ' + error.message);
     }
     e.target.reset();

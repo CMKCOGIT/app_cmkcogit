@@ -34,6 +34,7 @@
       msg.textContent = t.includes('different from the old') || t.includes('same')
         ? 'A nova senha precisa ser diferente da anterior.'
         : t.includes('session') || t.includes('jwt') ? 'O link expirou. Peça um novo em "Esqueci minha senha".'
+        : erroTemporario(error) ? TEXTO_ERRO_TEMPORARIO
         : 'Não foi possível salvar: ' + error.message;
       return;
     }
