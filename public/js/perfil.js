@@ -199,19 +199,19 @@
     const botao = e.target.querySelector('button[type=submit]');
     ocupado(botao, true);
     if (temSenha) {
-      let captchaToken;
+      // se a verificação falhar, tenta sem token: o Supabase decide (ver login.js)
+      let captchaToken, falhaCaptcha = null;
       try {
         captchaToken = await capSenha.token();
       } catch (erro) {
-        ocupado(botao, false);
-        return mostrarErro((erro && erro.message) || Captcha.MSG_FALHA);
+        falhaCaptcha = (erro && erro.message) || Captcha.MSG_FALHA;
       }
       const conferir = await db.auth.signInWithPassword({ email: sessao.user.email, password: atual, options: { captchaToken } });
       capSenha.usado();
       if (conferir.error) {
         ocupado(botao, false);
         const t = String(conferir.error.message || '').toLowerCase();
-        return mostrarErro(Captcha.ehErroDoSupabase(t) ? Captcha.MSG_SUPABASE
+        return mostrarErro(Captcha.ehErroDoSupabase(t) ? (falhaCaptcha || Captcha.MSG_SUPABASE)
           : t.includes('invalid login credentials') ? 'Senha atual incorreta.'
           : t.includes('rate limit') || t.includes('too many') ? 'Muitas tentativas. Aguarde um pouco e tente de novo.'
           : 'Não foi possível conferir sua senha agora. Tente de novo em instantes.');
