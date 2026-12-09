@@ -89,6 +89,15 @@ function retornoAuthParaLogin() {
   return s ? '#' + s : '';
 }
 // Link de troca de e-mail que não vale mais (já usado, vencido ou de um pedido substituído)
+// Falha momentânea do servidor ou da internet (o Supabase às vezes responde "EOF",
+// 500 ou a conexão cai): a pessoa não precisa ver o texto técnico.
+function erroTemporario(erro) {
+  const m = String((erro && erro.message) || erro || '');
+  const status = Number(erro && erro.status) || 0;
+  return status >= 500 || /\bEOF\b|unexpected|internal server|failed to fetch|networkerror|network request failed|load failed|timed? ?out|smtp|error sending/i.test(m);
+}
+const TEXTO_ERRO_TEMPORARIO = 'Tivemos uma falha momentânea de conexão. Espere alguns segundos e tente de novo.';
+const TEXTO_ERRO_EMAIL_TEMPORARIO = 'Não conseguimos enviar o e-mail agora (falha momentânea). Espere alguns segundos e tente de novo.';
 const TEXTO_LINK_EMAIL_INVALIDO = 'Este link não vale mais: ele já foi usado, venceu ou é de um pedido de troca anterior (a cada novo pedido, só os links do e-mail mais recente funcionam). Confira o e-mail atual da conta abaixo e, se precisar, peça a troca de novo.';
 
 const db = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {

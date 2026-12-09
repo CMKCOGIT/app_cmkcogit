@@ -210,6 +210,7 @@
     if (t.includes('invalid email') || t.includes('unable to validate email')) return 'E-mail inválido.';
     if (t.includes('for security purposes') || t.includes('only request this after')) return 'Por segurança, aguarde alguns segundos antes de pedir outro e-mail.';
     if (t.includes('error sending') || t.includes('smtp')) return 'Não conseguimos enviar o e-mail agora. Tente de novo em instantes ou fale com a gente pelo WhatsApp.';
+    if (erroTemporario(m)) return TEXTO_ERRO_TEMPORARIO;
     return m || 'Não foi possível concluir agora.';
   }
 
