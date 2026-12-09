@@ -9,6 +9,10 @@ export default function handler(req, res) {
     supabaseUrl: env.SUPABASE_URL || '',
     supabaseAnonKey: env.SUPABASE_ANON_KEY || '',
     siteUrl: (env.SITE_URL || 'https://www.cmkcogit.com.br').replace(/\/+$/, ''),
+    // Site key (PÚBLICA) do widget Cloudflare Turnstile. O Supabase Auth está com CAPTCHA
+    // ligado e recusa login/cadastro/recuperação de senha sem token (ver public/js/captcha.js).
+    // A Secret key fica só no painel do Supabase.
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY || '',
     // número comercial único da CMK Cogit: (17) 3198-3769. Fixo no código de propósito,
     // para nenhuma variável de ambiente antiga trocar o número de atendimento.
     whatsapp: '551731983769'
