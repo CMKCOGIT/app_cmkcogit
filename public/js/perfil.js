@@ -182,6 +182,12 @@
     document.querySelector('#form-senha button[type=submit]').textContent = 'Criar senha';
     document.getElementById('form-senha').insertAdjacentHTML('beforebegin', '<p class="nota">Você entra com o Google. Se quiser, crie uma senha para entrar também com e-mail e senha.</p>');
   }
+  // Conferir a senha atual é um "entrar com senha" no Supabase, que exige a verificação
+  // anti-robô (captcha.js). Começa a verificação quando a pessoa mexe no formulário.
+  const capSenha = Captcha.criar(document.getElementById('captcha-senha'), {
+    aoPedirInteracao: () => mostrarErro('Confirme a verificação de segurança logo acima do botão para continuar.')
+  });
+  if (temSenha) document.getElementById('form-senha').addEventListener('focusin', () => capSenha.preparar(), { once: true });
   document.getElementById('form-senha').addEventListener('submit', async (e) => {
     e.preventDefault();
     limpar();
@@ -193,10 +199,22 @@
     const botao = e.target.querySelector('button[type=submit]');
     ocupado(botao, true);
     if (temSenha) {
-      const conferir = await db.auth.signInWithPassword({ email: sessao.user.email, password: atual });
+      let captchaToken;
+      try {
+        captchaToken = await capSenha.token();
+      } catch (erro) {
+        ocupado(botao, false);
+        return mostrarErro((erro && erro.message) || Captcha.MSG_FALHA);
+      }
+      const conferir = await db.auth.signInWithPassword({ email: sessao.user.email, password: atual, options: { captchaToken } });
+      capSenha.usado();
       if (conferir.error) {
         ocupado(botao, false);
-        return mostrarErro('Senha atual incorreta.');
+        const t = String(conferir.error.message || '').toLowerCase();
+        return mostrarErro(Captcha.ehErroDoSupabase(t) ? Captcha.MSG_SUPABASE
+          : t.includes('invalid login credentials') ? 'Senha atual incorreta.'
+          : t.includes('rate limit') || t.includes('too many') ? 'Muitas tentativas. Aguarde um pouco e tente de novo.'
+          : 'Não foi possível conferir sua senha agora. Tente de novo em instantes.');
       }
     }
     const { error } = await db.auth.updateUser({ password: nova });

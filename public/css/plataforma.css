@@ -3591,3 +3591,9 @@ p[data-acoes-card] > button[data-abrir]:hover:not(:disabled) { border-color: var
 .widget-item > span:not(.anel) { flex: 1 1 0; }
 .lista-pagamentos-projeto .pag-valor { min-width: 7.5rem; text-align: right; }
 .lista-pagamentos-projeto [data-etiqueta] { min-width: 5.5rem; justify-content: center; }
+
+/* Verificação anti-robô (Cloudflare Turnstile, ver js/captcha.js): invisível na maioria
+   das vezes; só ocupa espaço quando a Cloudflare pede para a pessoa confirmar. */
+.captcha:empty { display: none; }
+.captcha.captcha-visivel { margin: var(--space-2) 0 var(--space-3); }
+.form-grade > .captcha { grid-column: 1 / -1; }

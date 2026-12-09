@@ -101,6 +101,12 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    - Redirect URLs: `https://app.cmkcogit.com.br/**` e `http://localhost:3000/**`
 4. **Authentication → Providers → Email**: deixe "Confirm email" ligado (recomendado). O cliente
    precisa abrir o link de confirmação **no mesmo navegador** para a solução montada continuar com ele.
+   **Proteção anti-robô (CAPTCHA)**: em Authentication → Attack Protection, "Enable CAPTCHA protection" com o
+   provedor **Cloudflare Turnstile** e a *Secret key* do widget. Na Vercel, `TURNSTILE_SITE_KEY` = *Site key* do
+   **mesmo** widget (é pública; vai para o navegador pelo `/config.js`). No widget da Cloudflare, os domínios
+   permitidos precisam ter `app.cmkcogit.com.br` (e `localhost` para testar local). Com o CAPTCHA ligado e sem a
+   site key, entrar com senha, criar conta e "esqueci minha senha" falham com
+   *"captcha protection: request disallowed"*. O login com Google não usa CAPTCHA. Código: `public/js/captcha.js`.
 5. Cadastre-se no app (passo 3), depois troque o e-mail em `10_tornar_admin.sql` e rode para virar admin.
 6. Rode `11_repositorio_notificacoes_perfil.sql`. Ele cria o bucket privado `arquivos` no Storage (repositório
    de cada projeto, pastas `<projeto>/equipe` e `<projeto>/cliente`), a tabela `notificacoes` com os avisos

@@ -19,6 +19,24 @@
   let trocando = false;
   const CHAVE_MODO_GOOGLE = 'cogit_google_modo'; // aba (entrar/criar conta) para reabrir se o Google voltar com erro
 
+  // Verificação anti-robô exigida pelo Supabase (ver captcha.js): um widget por formulário.
+  // "Entrar", "Esqueci minha senha" e "Reenviar e-mail de confirmação" usam o do login.
+  const pedirInteracao = 'Confirme a verificação de segurança logo acima do botão para continuar.';
+  const capLogin = Captcha.criar(document.getElementById('captcha-login'), { aoPedirInteracao: () => mensagem(pedirInteracao) });
+  const capCadastro = Captcha.criar(document.getElementById('captcha-cadastro'), { aoPedirInteracao: () => mensagem(pedirInteracao) });
+  const capEnviado = Captcha.criar(document.getElementById('captcha-enviado'), {
+    aoPedirInteracao: () => { delete statusEnviado.dataset.erro; statusEnviado.textContent = pedirInteracao; }
+  });
+  // Token para uma chamada ao Supabase. Se a verificação falhar, mostra o motivo e devolve null.
+  async function tokenCaptcha(cap, mostrarFalha) {
+    try {
+      return { captchaToken: await cap.token() };
+    } catch (e) {
+      mostrarFalha((e && e.message) || Captcha.MSG_FALHA);
+      return null;
+    }
+  }
+
   function mensagem(texto, erro) {
     msg.textContent = texto || '';
     msg.setAttribute('role', erro ? 'alert' : 'status');
@@ -37,7 +55,10 @@
     const email = emailReenviar;
     if (!email) return;
     ocupado(botaoReenviar, true, 'Reenviando...');
-    const { error } = await db.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina() } });
+    const seg = await tokenCaptcha(capLogin, (t) => { mensagem(t, true); mostrarReenviar(email); });
+    if (!seg) return ocupado(botaoReenviar, false);
+    const { error } = await db.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina(), captchaToken: seg.captchaToken } });
+    capLogin.usado();
     ocupado(botaoReenviar, false);
     if (error) { mensagem(traduzirErro(error.message), true); mostrarReenviar(email); return; }
     mensagem('Enviamos um novo link de confirmação para ' + email + '. Confira também a caixa de spam.');
@@ -89,12 +110,16 @@
     card.dataset.enviado = '';
     telaEnviado.hidden = false;
     esperarReenvio(60); // o Supabase só aceita outro envio depois de ~1 minuto
+    capEnviado.preparar();
     document.getElementById('enviado-titulo').focus({ preventScroll: true });
   }
   botaoReenviarCadastro?.addEventListener('click', async () => {
     if (!emailEnviado) return;
     ocupado(botaoReenviarCadastro, true, 'Reenviando...');
-    const { error } = await db.auth.resend({ type: 'signup', email: emailEnviado, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina() } });
+    const seg = await tokenCaptcha(capEnviado, (t) => { statusEnviado.dataset.erro = ''; statusEnviado.textContent = t; });
+    if (!seg) return ocupado(botaoReenviarCadastro, false);
+    const { error } = await db.auth.resend({ type: 'signup', email: emailEnviado, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina(), captchaToken: seg.captchaToken } });
+    capEnviado.usado();
     ocupado(botaoReenviarCadastro, false);
     if (error) {
       statusEnviado.dataset.erro = '';
@@ -120,6 +145,7 @@
     trocando = true;
     card.classList.add('trocando');
     aplicarModo(qual);
+    (qual === 'login' ? capLogin : capCadastro).preparar();
     setTimeout(() => {
       trocando = false;
       card.classList.remove('trocando');
@@ -162,9 +188,12 @@
     window.location.replace(proximaPagina());
     return;
   }
+  // Já deixa o token pronto para o formulário que está na tela
+  (modo === 'cadastro' ? capCadastro : capLogin).preparar();
 
   function traduzirErro(m) {
     const t = String(m || '').toLowerCase();
+    if (Captcha.ehErroDoSupabase(t)) return Captcha.MSG_SUPABASE;
     if (t.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
     if (t.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar (procure o link na sua caixa de entrada e no spam).';
     if (t.includes('already registered') || t.includes('already been registered')) return 'Este e-mail já tem conta. Use "Entrar".';
@@ -250,8 +279,11 @@
     const botao = formLogin.querySelector('button[type=submit]');
     ocupado(botao, true);
     mensagem('Entrando...');
-    const { error } = await db.auth.signInWithPassword({ email, password: senha });
+    const seg = await tokenCaptcha(capLogin, (t) => mensagem(t, true));
+    if (!seg) return ocupado(botao, false);
+    const { error } = await db.auth.signInWithPassword({ email, password: senha, options: { captchaToken: seg.captchaToken } });
     if (error) {
+      capLogin.usado();
       ocupado(botao, false);
       mensagem(traduzirErro(error.message), true);
       if (String(error.message).toLowerCase().includes('email not confirmed')) mostrarReenviar(email);
@@ -278,15 +310,19 @@
     const botao = formCadastro.querySelector('button[type=submit]');
     ocupado(botao, true);
     mensagem('Criando conta...');
+    const seg = await tokenCaptcha(capCadastro, (t) => mensagem(t, true));
+    if (!seg) return ocupado(botao, false);
 
     const { data, error } = await db.auth.signUp({
       email,
       password: senha,
       options: {
+        captchaToken: seg.captchaToken,
         data: { nome, telefone: fone, aceite_termos_em: new Date().toISOString(), aceite_navegador: navigator.userAgent.slice(0, 400) }, // o SQL usa nome/telefone para criar o perfil
         emailRedirectTo: window.location.origin + '/' + proximaPagina()
       }
     });
+    capCadastro.usado();
     if (error) {
       ocupado(botao, false);
       return mensagem(traduzirErro(error.message), true);
@@ -310,7 +346,15 @@
   document.getElementById('esqueci-senha').addEventListener('click', async () => {
     const email = document.getElementById('login-email').value.trim();
     if (!email) return mensagem('Digite seu e-mail no campo acima e clique de novo em "Esqueci minha senha".', true);
-    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/redefinir-senha.html' });
+    const botao = document.getElementById('esqueci-senha');
+    if (botao.disabled) return;
+    ocupado(botao, true, 'Enviando...');
+    mensagem('Enviando o link...');
+    const seg = await tokenCaptcha(capLogin, (t) => mensagem(t, true));
+    if (!seg) return ocupado(botao, false);
+    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/redefinir-senha.html', captchaToken: seg.captchaToken });
+    capLogin.usado();
+    ocupado(botao, false);
     if (error) return mensagem(traduzirErro(error.message), true);
     mensagem('Se este e-mail tiver conta, você receberá um link para criar uma nova senha.');
   });

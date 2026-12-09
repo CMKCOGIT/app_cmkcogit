@@ -35,7 +35,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
-  <link rel="stylesheet" href="/css/plataforma.css?v=5a1ee92788">
+  <link rel="stylesheet" href="/css/plataforma.css?v=742ddf1de6">
   <link rel="stylesheet" href="/css/identidade.css?v=5542c4f832">
   <style>@view-transition { navigation: none; }</style>
 </head>
@@ -64,6 +64,7 @@
         <label for="login-senha">Senha</label><br>
         <input type="password" id="login-senha" placeholder="Digite sua senha" autocomplete="current-password" required>
       </p>
+      <div id="captcha-login" class="captcha"></div>
       <button type="submit">Entrar</button>
       <button type="button" id="esqueci-senha">Esqueci minha senha</button>
       <p id="reenviar" class="auth-reenviar" hidden><button type="button" id="btn-reenviar">Reenviar e-mail de confirmação</button></p>
@@ -79,6 +80,7 @@
         <li><span id="enviado-passo-navegador">Abra o link <b>neste mesmo navegador</b> para continuar de onde parou.</span></li>
       </ol>
       <p id="enviado-status" class="auth-enviado-status" role="status"></p>
+      <div id="captcha-enviado" class="captcha"></div>
       <div class="auth-enviado-acoes">
         <button type="button" id="btn-reenviar-cadastro">Reenviar e-mail</button>
         <button type="button" id="btn-enviado-voltar" class="auth-link">Usar outro e-mail</button>
@@ -118,6 +120,7 @@
         <input type="checkbox" id="cad-aceite" required>
         <label for="cad-aceite">Li e aceito os <a id="link-termos" href="#" target="_blank" rel="noopener">Termos de Uso</a> e a <a id="link-privacidade" href="#" target="_blank" rel="noopener">Política de Privacidade</a>.</label>
       </p>
+      <div id="captcha-cadastro" class="captcha"></div>
       <button type="submit">Cadastrar</button>
     </form>
 
@@ -160,6 +163,7 @@
   <script src="js/vendor/supabase-2.45.4.min.js"></script>
   <script src="/config.js"></script>
   <script src="js/app.js?v=b8cd25fff2"></script>
-  <script src="js/login.js?v=91452b6332"></script>
+  <script src="js/captcha.js?v=f9d13bd670"></script>
+  <script src="js/login.js?v=94c9d3400f"></script>
 </body>
 </html>
