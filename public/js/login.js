@@ -27,13 +27,18 @@
   const capEnviado = Captcha.criar(document.getElementById('captcha-enviado'), {
     aoPedirInteracao: () => { delete statusEnviado.dataset.erro; statusEnviado.textContent = pedirInteracao; }
   });
-  // Token para uma chamada ao Supabase. Se a verificação falhar, mostra o motivo e devolve null.
-  async function tokenCaptcha(cap, mostrarFalha) {
+  // Token para uma chamada ao Supabase. Se a verificação da Cloudflare falhar, a chamada
+  // segue SEM token e quem decide é o Supabase: com o CAPTCHA desligado lá, tudo funciona;
+  // ligado, ele recusa e mostramos o motivo da falha (guardado em falhaCaptcha).
+  let falhaCaptcha = null;
+  async function tokenCaptcha(cap) {
     try {
-      return { captchaToken: await cap.token() };
+      const captchaToken = await cap.token();
+      falhaCaptcha = null;
+      return { captchaToken };
     } catch (e) {
-      mostrarFalha((e && e.message) || Captcha.MSG_FALHA);
-      return null;
+      falhaCaptcha = (e && e.message) || Captcha.MSG_FALHA;
+      return { captchaToken: undefined };
     }
   }
 
@@ -55,8 +60,7 @@
     const email = emailReenviar;
     if (!email) return;
     ocupado(botaoReenviar, true, 'Reenviando...');
-    const seg = await tokenCaptcha(capLogin, (t) => { mensagem(t, true); mostrarReenviar(email); });
-    if (!seg) return ocupado(botaoReenviar, false);
+    const seg = await tokenCaptcha(capLogin);
     const { error } = await db.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina(), captchaToken: seg.captchaToken } });
     capLogin.usado();
     ocupado(botaoReenviar, false);
@@ -116,8 +120,7 @@
   botaoReenviarCadastro?.addEventListener('click', async () => {
     if (!emailEnviado) return;
     ocupado(botaoReenviarCadastro, true, 'Reenviando...');
-    const seg = await tokenCaptcha(capEnviado, (t) => { statusEnviado.dataset.erro = ''; statusEnviado.textContent = t; });
-    if (!seg) return ocupado(botaoReenviarCadastro, false);
+    const seg = await tokenCaptcha(capEnviado);
     const { error } = await db.auth.resend({ type: 'signup', email: emailEnviado, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina(), captchaToken: seg.captchaToken } });
     capEnviado.usado();
     ocupado(botaoReenviarCadastro, false);
@@ -193,7 +196,7 @@
 
   function traduzirErro(m) {
     const t = String(m || '').toLowerCase();
-    if (Captcha.ehErroDoSupabase(t)) return Captcha.MSG_SUPABASE;
+    if (Captcha.ehErroDoSupabase(t)) return falhaCaptcha || Captcha.MSG_SUPABASE;
     if (t.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
     if (t.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar (procure o link na sua caixa de entrada e no spam).';
     if (t.includes('already registered') || t.includes('already been registered')) return 'Este e-mail já tem conta. Use "Entrar".';
@@ -279,8 +282,7 @@
     const botao = formLogin.querySelector('button[type=submit]');
     ocupado(botao, true);
     mensagem('Entrando...');
-    const seg = await tokenCaptcha(capLogin, (t) => mensagem(t, true));
-    if (!seg) return ocupado(botao, false);
+    const seg = await tokenCaptcha(capLogin);
     const { error } = await db.auth.signInWithPassword({ email, password: senha, options: { captchaToken: seg.captchaToken } });
     if (error) {
       capLogin.usado();
@@ -310,8 +312,7 @@
     const botao = formCadastro.querySelector('button[type=submit]');
     ocupado(botao, true);
     mensagem('Criando conta...');
-    const seg = await tokenCaptcha(capCadastro, (t) => mensagem(t, true));
-    if (!seg) return ocupado(botao, false);
+    const seg = await tokenCaptcha(capCadastro);
 
     const { data, error } = await db.auth.signUp({
       email,
@@ -350,8 +351,7 @@
     if (botao.disabled) return;
     ocupado(botao, true, 'Enviando...');
     mensagem('Enviando o link...');
-    const seg = await tokenCaptcha(capLogin, (t) => mensagem(t, true));
-    if (!seg) return ocupado(botao, false);
+    const seg = await tokenCaptcha(capLogin);
     const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/redefinir-senha.html', captchaToken: seg.captchaToken });
     capLogin.usado();
     ocupado(botao, false);
