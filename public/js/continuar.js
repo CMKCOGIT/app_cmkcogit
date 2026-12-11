@@ -287,7 +287,11 @@
     return msg ? `<section class="mensagem-equipe"><h3>${icone('mensagem')} Mensagem da equipe</h3>${msg}</section>` : '';
   }
 
-  const VARIANTE_NOME = { 'landing-page-basica': 'Landing Page Básica', 'landing-page-profissional': 'Landing Page Profissional', 'landing-page-formal': 'Landing Page Corporativa' };
+  const VARIANTE_NOME = {
+    'landing-page-basica': 'Landing Page Básica', 'landing-page-profissional': 'Landing Page Profissional', 'landing-page-formal': 'Landing Page Corporativa',
+    'site-institucional-basico': 'Site Institucional Básico', 'site-institucional-intermediario': 'Site Institucional Intermediário', 'site-institucional-profissional': 'Site Institucional Profissional',
+    'portfolio-basico': 'Portfólio Básico', 'portfolio-intermediario': 'Portfólio Intermediário', 'portfolio-profissional': 'Portfólio Profissional'
+  };
   function varianteDe(s) {
     const it = ((s.selecao || {}).servicos || []).find((x) => x.variante);
     return it ? it.variante : null;

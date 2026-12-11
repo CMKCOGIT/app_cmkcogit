@@ -138,6 +138,26 @@ test('os três níveis da landing page são aceitos (básico, intermediário e f
   }
 });
 
+test('site institucional e portfólio aceitam os três modelos prontos, cada um só no próprio serviço', () => {
+  const casos = [
+    ['site-institucional', 'site-institucional-basico', 'Básico', 700], ['site-institucional', 'site-institucional-intermediario', 'Intermediário', 700], ['site-institucional', 'site-institucional-profissional', 'Profissional', 700],
+    ['portfolio', 'portfolio-basico', 'Básico', 500], ['portfolio', 'portfolio-intermediario', 'Intermediário', 500], ['portfolio', 'portfolio-profissional', 'Profissional', 500]
+  ];
+  for (const [id, variante, nome, valor] of casos) {
+    const r = calc([{ id, modelo: 'modelos-prontos', variante }]);
+    assert.equal(r.resumo.itens[0].variante, variante);
+    assert.ok(r.resumo.itens[0].variante_nome.startsWith(nome), variante);
+    assert.equal(r.valor, valor, 'mesmo preço do modelo pronto do serviço');
+  }
+  const ruim = (s) => sanitizarCfg({ v: 1, ref: REF, servicos: [s] }).cfg.servicos[0].variante;
+  assert.equal(ruim({ id: 'portfolio', modelo: 'modelos-prontos', variante: 'site-institucional-basico' }), undefined);
+  assert.equal(ruim({ id: 'site-institucional', modelo: 'modelos-prontos', variante: 'portfolio-profissional' }), undefined);
+  assert.equal(ruim({ id: 'landing-page', modelo: 'modelos-prontos', variante: 'portfolio-basico' }), undefined);
+  assert.equal(ruim({ id: 'site-institucional', modelo: 'sob-medida', variante: 'site-institucional-basico' }), undefined);
+  const pers = sanitizarCfg({ v: 1, ref: REF, personalizacao: true, servicos: [{ id: 'portfolio', modelo: 'modelos-prontos', variante: 'portfolio-intermediario' }] });
+  assert.equal(pers.cfg.personalizacao, true);
+});
+
 // ── Black da Cogit 2026 ──
 import { BLACK, blackAtiva, prazoPagamentoBlack, blackDoPedido, blackVencida } from '../lib/black-config.js';
 const calcBlack = (servicos) => { const s = sanitizarCfg({ v: 1, ref: REF, servicos }); assert.ok(s.ok, s.erro); return calcular(s.cfg, catalogo, { black: BLACK }); };
