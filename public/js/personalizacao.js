@@ -22,12 +22,16 @@ async function baixarPersonalizacao(solicitacaoId, versao) {
   try { return JSON.parse(await data.text()); } catch (_) { return null; }
 }
 
-// pasta do modelo no site a partir do id gravado pelo editor (landing-basica, landing-profissional, landing-formal)
+// pasta do modelo no site a partir do id gravado pelo editor (landing-basica, institucional-basico, portfolio-profissional...)
 function pastaDoModelo(dados) {
   const m = String((dados && dados.modelo) || '');
   return /^[a-z0-9-]{3,40}$/.test(m) ? m : null;
 }
-const PASTA_POR_VARIANTE = { 'landing-page-basica': 'landing-basica', 'landing-page-profissional': 'landing-profissional', 'landing-page-formal': 'landing-formal' };
+const PASTA_POR_VARIANTE = {
+  'landing-page-basica': 'landing-basica', 'landing-page-profissional': 'landing-profissional', 'landing-page-formal': 'landing-formal',
+  'site-institucional-basico': 'institucional-basico', 'site-institucional-intermediario': 'institucional-intermediario', 'site-institucional-profissional': 'institucional-profissional',
+  'portfolio-basico': 'portfolio-basico', 'portfolio-intermediario': 'portfolio-intermediario', 'portfolio-profissional': 'portfolio-profissional'
+};
 
 // Abre o editor do modelo e entrega os dados. aoSalvar(dados) só no modo 'editar'.
 function abrirNoEditor({ pasta, dados, modo, aoSalvar, aoErro }) {
@@ -62,6 +66,13 @@ function personalizacaoHtml(d, { completo = true } = {}) {
   const textos = Object.entries(d.textos || {});
   const links = Object.entries(d.links || {});
   const ocultas = (d.secoesOcultas || []).map((s) => rot('secoes', s));
+  // fontes e botões (modelos com a aba Fontes) e ordem das seções, quando o cliente mudou
+  const en = d.estiloNomes || {};
+  const estilo = [['Fonte dos títulos', en.titulos], ['Fonte dos textos', en.textos], ['Tamanho dos textos', en.tamanho], ['Formato dos botões', en.botoes]]
+    .filter(([, v]) => typeof v === 'string' && v && !/^(Do modelo|Padrão)$/.test(v));
+  const ordem = (d.ordem && Array.isArray(d.ordem['@secoes'])) ? d.ordem['@secoes'] : [];
+  const ordemPad = (d.padroes && d.padroes.ordem && d.padroes.ordem['@secoes']) || null;
+  const ordemMudou = ordem.length && ordemPad && ordem.join() !== ordemPad.join();
   return `
     <section class="pers-bloco" aria-label="Cores">
       <h3>Paleta de cores</h3>
@@ -72,6 +83,8 @@ function personalizacaoHtml(d, { completo = true } = {}) {
       ${imagens.length ? `<ul class="pers-imagens">${imagens.map(([n, i]) => `<li><a href="${i.src}" download="imagem-${esc(n)}.${(i.src.match(/^data:image\/([a-z+]+)/) || [])[1] === 'png' ? 'png' : 'webp'}"><img src="${i.src}" alt="${esc(i.alt || '')}" loading="lazy"></a><span>${esc(rot('imagens', n === 'logo' ? 'logo' : n))}</span></li>`).join('')}</ul>` : '<p data-vazio>Nenhuma imagem enviada: o site usa os espaços reservados do modelo.</p>'}
     </section>
     ${ocultas.length ? `<section class="pers-bloco"><h3>Seções ocultas</h3><p>${ocultas.map(esc).join(', ')}</p></section>` : ''}
+    ${estilo.length ? `<section class="pers-bloco"><h3>Fontes e botões</h3><p>${estilo.map(([k, v]) => esc(k) + ': ' + esc(v)).join(' · ')}</p></section>` : ''}
+    ${ordemMudou ? `<section class="pers-bloco"><h3>Ordem das seções <small>(alterada)</small></h3><p>${ordem.map((s) => esc(rot('secoes', s))).join(' → ')}</p></section>` : ''}
     ${completo ? `
     <details class="pers-bloco">
       <summary><h3>Textos <small>(${textos.length})</small></h3></summary>
@@ -89,7 +102,11 @@ function personalizacaoHtml(d, { completo = true } = {}) {
 // nivel 'bloqueia': falta informação; 'aviso': conferir, mas não impede gerar o arquivo.
 // Envios antigos (sem "padroes") usam a marca de demonstração conhecida de cada modelo.
 // =====================================================================
-const MARCA_DEMO = { 'landing-basica': 'Ponto Firme Reformas', 'landing-profissional': 'Florescer Nutrição', 'landing-formal': 'Monteiro' };
+const MARCA_DEMO = {
+  'landing-basica': 'Ponto Firme Reformas', 'landing-profissional': 'Florescer Nutrição', 'landing-formal': 'Monteiro',
+  'institucional-basico': 'Solaris Energia Solar', 'institucional-intermediario': 'Bem Viver Clínica', 'institucional-profissional': 'Nexo Soluções em TI',
+  'portfolio-basico': 'Marina Costa', 'portfolio-intermediario': 'Rafael Moreira', 'portfolio-profissional': 'Helena Prado'
+};
 const LINK_DEMO = /wa\.me\/5511900000000|tel:\+551130000000|^https?:\/\/(www\.)?(facebook|instagram|youtube|linkedin)\.com\/?$/i;
 
 function pendenciasDaPersonalizacao(d) {
