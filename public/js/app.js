@@ -725,16 +725,151 @@ async function api(caminho, corpo, metodo = 'POST') {
     window.location.href = 'perfil.html?falta=documento';
   }
   if (!resp.ok || dados.ok === false) {
-    throw Object.assign(new Error(dados.erro || 'Não foi possível concluir agora.'), { status: resp.status });
+    throw Object.assign(new Error(dados.erro || 'Não foi possível concluir agora.'), { status: resp.status, codigo: dados.codigo, dados });
   }
   return dados;
 }
 
-// Abre o checkout do Mercado Pago para uma solicitação ou cobrança
+// Etapa de pagamento de uma solicitação ou cobrança: mostra o resumo (valor original,
+// cupom de desconto, desconto e valor final) e, ao confirmar, abre o Mercado Pago.
+// Devolve true se foi para o Mercado Pago e false se o cliente fechou a etapa.
+// Erros ao preparar a cobrança (ex.: 409 não liberada) são lançados para a tela que chamou.
+// O cupom é validado e o desconto calculado no servidor (/api/checkout, lib/cupons.js).
 async function irParaCheckout(corpo) {
-  const dados = await api('checkout', corpo);
-  if (!urlMercadoPagoValida(dados.url)) throw new Error('Não foi possível iniciar o pagamento.');
-  window.location.href = dados.url;
+  let resumo = await api('checkout', { ...corpo, acao: 'resumo' });
+  const alvo = { pagamento_id: resumo.pagamento_id };
+  return new Promise((resolver, rejeitar) => {
+    const voltaFoco = document.activeElement;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirmacao etapa-pagamento';
+    dlg.setAttribute('aria-labelledby', 'etapa-pag-titulo');
+    dlg.innerHTML = `
+      <header><h2 id="etapa-pag-titulo">Pagamento</h2>
+        <button type="button" data-fechar aria-label="Fechar">${icone('fechar')}</button></header>
+      <div class="gaveta-corpo">
+        <p class="etapa-pag-descricao" data-descricao></p>
+        <form class="etapa-pag-cupom" data-form-cupom novalidate>
+          <label for="etapa-pag-codigo">Cupom de desconto</label>
+          <div class="etapa-pag-cupom-linha">
+            <input type="text" id="etapa-pag-codigo" name="codigo" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Digite o código">
+            <button type="submit" data-aplicar>Aplicar cupom</button>
+          </div>
+        </form>
+        <div class="etapa-pag-aplicado" data-cupom-aplicado hidden>
+          <span>${icone('ok')}<span><strong data-cupom-titulo></strong><small data-cupom-detalhe></small></span></span>
+          <button type="button" data-remover data-cancelar>${icone('remover')} Remover cupom</button>
+        </div>
+        <p class="etapa-pag-msg" data-msg role="status" aria-live="polite"></p>
+        <dl class="etapa-pag-valores">
+          <div><dt>Valor original</dt><dd data-original></dd></div>
+          <div data-linha-desconto hidden><dt data-rotulo-desconto>Desconto</dt><dd data-desconto></dd></div>
+          <div data-total><dt>Total a pagar</dt><dd data-final></dd></div>
+        </dl>
+        <p class="nota">Você escolhe Pix, cartão ou boleto na próxima tela, no Mercado Pago.</p>
+      </div>
+      <footer class="gaveta-rodape">
+        <button type="button" data-voltar>Voltar</button>
+        <button type="button" data-primario data-confirmar>${icone('pagamentos')} Ir para o pagamento</button>
+      </footer>`;
+    document.body.appendChild(dlg);
+
+    const $ = (s) => dlg.querySelector(s);
+    const campo = $('#etapa-pag-codigo');
+    let foiPago = false;
+    let erroFinal = null;
+
+    function mensagem(texto, tipo) {
+      const el = $('[data-msg]');
+      el.textContent = texto || '';
+      if (tipo) el.dataset.tipo = tipo; else delete el.dataset.tipo;
+    }
+    function render() {
+      const c = resumo.cupom;
+      $('[data-descricao]').textContent = resumo.descricao || '';
+      $('[data-original]').textContent = brl(resumo.valor_original);
+      $('[data-final]').textContent = brl(resumo.valor_final);
+      $('[data-linha-desconto]').hidden = !c;
+      $('[data-form-cupom]').hidden = Boolean(c) || !resumo.aceita_cupom;
+      $('[data-cupom-aplicado]').hidden = !c;
+      if (c) {
+        $('[data-rotulo-desconto]').textContent = `Desconto do cupom ${c.codigo} (${Number(c.percentual).toLocaleString('pt-BR')}%)`;
+        $('[data-desconto]').textContent = '− ' + brl(resumo.desconto);
+        $('[data-cupom-titulo]').textContent = 'Cupom ' + c.codigo + ' aplicado';
+        $('[data-cupom-detalhe]').textContent = `${Number(c.percentual).toLocaleString('pt-BR')}% de desconto: − ${brl(resumo.desconto)}`;
+      }
+    }
+    function fechar() { dlg.close(); }
+
+    $('[data-form-cupom]').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const codigo = campo.value.trim();
+      if (!codigo) { mensagem('Digite o código do cupom.', 'erro'); campo.focus(); return; }
+      const btn = $('[data-aplicar]');
+      ocupado(btn, true, 'Aplicando...');
+      try {
+        resumo = await api('checkout', { ...alvo, acao: 'aplicar_cupom', codigo });
+        campo.value = '';
+        render();
+        mensagem(resumo.aviso || 'Cupom aplicado com sucesso!', 'ok');
+        $('[data-remover]').focus();
+      } catch (err) {
+        mensagem(err.message, 'erro');
+        campo.focus();
+      }
+      ocupado(btn, false);
+    });
+
+    $('[data-remover]').addEventListener('click', async () => {
+      const btn = $('[data-remover]');
+      ocupado(btn, true, 'Removendo...');
+      try {
+        resumo = await api('checkout', { ...alvo, acao: 'remover_cupom' });
+        render();
+        mensagem(resumo.aviso || 'Cupom removido.', 'ok');
+        campo.focus();
+      } catch (err) {
+        mensagem(err.message, 'erro');
+      }
+      ocupado(btn, false);
+    });
+
+    $('[data-confirmar]').addEventListener('click', async () => {
+      const btn = $('[data-confirmar]');
+      ocupado(btn, true, 'Abrindo o Mercado Pago...');
+      try {
+        const dados = await api('checkout', alvo);
+        if (!urlMercadoPagoValida(dados.url)) throw new Error('Não foi possível iniciar o pagamento.');
+        foiPago = true;
+        window.location.href = dados.url;
+        fechar();
+      } catch (err) {
+        ocupado(btn, false);
+        if (err.dados && err.dados.codigo === 'cupom_alterado') {
+          // o admin desativou/mudou o cupom: mostra o valor novo e o cliente confirma de novo
+          resumo = err.dados;
+          render();
+          mensagem(err.message, 'erro');
+          return;
+        }
+        erroFinal = err;
+        fechar();
+      }
+    });
+    $('[data-voltar]').addEventListener('click', fechar);
+    $('[data-fechar]').addEventListener('click', fechar);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) fechar(); });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (erroFinal) return rejeitar(erroFinal);
+      if (!foiPago && voltaFoco && typeof voltaFoco.focus === 'function') voltaFoco.focus();
+      resolver(foiPago);
+    });
+
+    render();
+    if (resumo.aviso) mensagem(resumo.aviso, 'erro');
+    dlg.showModal();
+    (resumo.cupom || !resumo.aceita_cupom ? $('[data-confirmar]') : campo).focus();
+  });
 }
 
 // ---------------------------------------------------------------------
@@ -1448,4 +1583,10 @@ function avisar(texto) {
 function mostrarErro(texto) {
   const el = document.getElementById('erro');
   if (el) el.textContent = texto || '';
+}
+
+// Cupom registrado na cobrança (sql/36): "Cupom AQRP10 (10%): − R$ 149,00 · de R$ 1.490,00"
+function linhaCupom(p) {
+  if (!p || !p.cupom_codigo) return '';
+  return `<small class="linha-cupom">Cupom ${esc(p.cupom_codigo)} (${Number(p.cupom_percentual).toLocaleString('pt-BR')}%): − ${brl(p.desconto_valor)} · de ${brl(p.valor_original)}</small>`;
 }

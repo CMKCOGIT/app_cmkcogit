@@ -166,7 +166,7 @@
         : p.status === 'pago' && p.projeto_id ? `<a class="acao-icone" href="projetos.html" aria-label="Ver projeto" title="Ver projeto">${icone('projetos')}</a>` : '';
       return `<tr>
         <td data-rotulo="Cobrança">${p.solicitacoes ? `<span class="codigo">${esc(p.solicitacoes.codigo)}</span>` : ''}<strong>${esc(p.descricao)}</strong>${p.projetos ? '<small>' + esc(p.projetos.nome) + '</small>' : ''}</td>
-        <td data-rotulo="Valor" class="num">${brl(p.valor)}</td>
+        <td data-rotulo="Valor" class="num">${brl(p.valor)}${linhaCupom(p)}</td>
         <td data-rotulo="Status">${etiquetaStatus('pagamento', p.status)}${tentativa}${p.metodo ? `<small>${esc(rotulo('metodo', p.metodo))}</small>` : ''}</td>
         <td data-rotulo="Data">${data}</td>
         <td data-rotulo="Ações" class="acoes">${acao}${comprovante}</td>
@@ -177,7 +177,8 @@
       ocupado(btn, true, 'Abrindo...');
       mostrarErro('');
       try {
-        await irParaCheckout({ pagamento_id: btn.dataset.pagar });
+        // false: o cliente fechou a etapa de pagamento (o cupom aplicado ou removido já mudou o valor)
+        if (!(await irParaCheckout({ pagamento_id: btn.dataset.pagar }))) { ocupado(btn, false); carregar(); }
       } catch (e) {
         if (e.status === 409) carregar(); // cobrança não está mais liberada: atualiza a lista
         mostrarErro(e.message);

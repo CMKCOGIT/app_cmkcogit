@@ -115,7 +115,13 @@ with item(arquivo, o_que, nome) as (values
   ('33_pagamento_so_aprovado', 'coluna', 'pagamentos.link_criado_em'),
   ('33_pagamento_so_aprovado', 'gatilho', 'trg_cancelar_cobranca_fora_da_liberacao'),
   ('34_admin_revisao_pagamentos', 'coluna', 'pagamento_eventos.revisado_em'),
-  ('34_admin_revisao_pagamentos', 'função', 'admin_resolver_problema_pagamento')
+  ('34_admin_revisao_pagamentos', 'função', 'admin_resolver_problema_pagamento'),
+  -- 36 cupons de desconto
+  ('36_cupons', 'tabela', 'cupons'),
+  ('36_cupons', 'política', 'cupons_admin'),
+  ('36_cupons', 'coluna', 'pagamentos.cupom_codigo'),
+  ('36_cupons', 'coluna', 'pagamentos.desconto_valor'),
+  ('36_cupons', 'restrição', 'pagamentos_cupom_check')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,
@@ -157,7 +163,9 @@ dados as (
       ('17_codigo_plano', 'formato', 'novas solicitações nascem como PLN-AAAA-0001', 'public.solicitacoes',
        'select exists (select 1 from information_schema.columns where table_schema = ''public'' and table_name = ''solicitacoes'' and column_name = ''codigo'' and column_default like ''%PLN-%'') as ok'),
       ('17_codigo_plano', 'dados', 'nenhuma solicitação com código SOL antigo', 'public.solicitacoes',
-       'select not exists (select 1 from public.solicitacoes where codigo like ''SOL-%'') as ok')
+       'select not exists (select 1 from public.solicitacoes where codigo like ''SOL-%'') as ok'),
+      ('36_cupons', 'dados', 'cupons PODEJOVENS10 e AQRP10 cadastrados', 'public.cupons',
+       'select (select count(*) from public.cupons where codigo in (''PODEJOVENS10'', ''AQRP10'')) = 2 as ok')
     ) as d(arquivo, o_que, nome, tabela, consulta)
 ),
 tudo as (

@@ -171,10 +171,11 @@
 
   function ligarPagar(btn) {
     btn.addEventListener('click', async () => {
-      ocupado(btn, true, 'Abrindo o Mercado Pago...');
+      ocupado(btn, true, 'Abrindo...');
       mostrarErro('');
       try {
-        await irParaCheckout({ solicitacao_id: btn.dataset.pagar });
+        // false: o cliente fechou a etapa de pagamento sem ir ao Mercado Pago
+        if (!(await irParaCheckout({ solicitacao_id: btn.dataset.pagar }))) ocupado(btn, false);
       } catch (e) {
         mostrarErro(e.message);
         toast(e.message, 'erro');

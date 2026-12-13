@@ -2,7 +2,8 @@
 // admin-pagamentos.js — aba "Pagamentos" do admin: todas as cobranças
 // (solicitações, funcionalidades e renovações), filtros, busca, "verificar no
 // Mercado Pago", os pagamentos que precisam de revisão (sql/33) com
-// "marcar como resolvido" (sql/34) e os últimos avisos do Mercado Pago.
+// "marcar como resolvido" (sql/34), os cupons de desconto (sql/36) e os
+// últimos avisos do Mercado Pago.
 // =====================================================================
 (async function () {
   const perfil = await protegerPagina();
@@ -41,13 +42,14 @@
     }
     pagamentos = (pg.data || []).map((p) => ({
       ...p,
-      texto: normalizar([p.descricao, p.cliente && p.cliente.nome, p.cliente && p.cliente.email, p.solicitacao && p.solicitacao.codigo, p.projeto && p.projeto.codigo, p.mp_payment_id].join(' '))
+      texto: normalizar([p.descricao, p.cliente && p.cliente.nome, p.cliente && p.cliente.email, p.solicitacao && p.solicitacao.codigo, p.projeto && p.projeto.codigo, p.mp_payment_id, p.cupom_codigo].join(' '))
     }));
     eventos = ev.data || [];
     renderResumo();
     renderProblemas();
     render();
     renderEventos();
+    carregarCupons();
   }
 
   // ---------------- resumo ----------------
@@ -148,7 +150,7 @@
       return `<tr>
         <td data-rotulo="Cobrança" class="celula-cobranca"><span class="codigo">${esc(origem(p))}</span><strong>${esc(semCodigo(p))}</strong></td>
         <td data-rotulo="Cliente" class="celula-cliente">${esc(c.nome || '-')}<small>${esc(c.email || '')}</small></td>
-        <td data-rotulo="Valor" class="num">${brl(p.valor)}</td>
+        <td data-rotulo="Valor" class="num">${brl(p.valor)}${linhaCupom(p)}</td>
         <td data-rotulo="Status">${etiquetaStatus('pagamento', p.status)}${extra}</td>
         <td data-rotulo="Data">${data}</td>
         <td data-rotulo="Ações" class="acoes">${linkDestino(p)}${p.status === 'pendente' || p.status === 'pago'
@@ -195,6 +197,114 @@
       ocupado(btn, false);
       mostrarErro(e.message);
     }
+  }
+
+  // ---------------- cupons de desconto (sql/36) ----------------
+  // O admin lê e altera a tabela direto (RLS: só admin). Quem valida o cupom do cliente é o servidor.
+  const tabelaCupons = document.getElementById('tabela-cupons');
+  const formCupom = document.getElementById('form-cupom');
+  let cupons = [];
+  formCupom.addEventListener('submit', cadastrarCupom);
+
+  async function carregarCupons() {
+    const { data, error } = await db.from('cupons').select('*').order('created_at', { ascending: true });
+    if (error) {
+      tabelaCupons.innerHTML = `<tr><td colspan="5"><p class="widget-vazio">${/cupons/.test(error.message)
+        ? 'Falta atualizar o banco: rode o sql/36_cupons.sql.' : 'Não foi possível carregar os cupons: ' + esc(error.message)}</p></td></tr>`;
+      return;
+    }
+    cupons = data || [];
+    renderCupons();
+  }
+
+  function renderCupons() {
+    if (!cupons.length) {
+      tabelaCupons.innerHTML = '<tr><td colspan="5"><p class="widget-vazio">Nenhum cupom cadastrado.</p></td></tr>';
+      return;
+    }
+    // usos: cobranças pagas com o código (o código fica gravado na cobrança)
+    const usos = {};
+    pagamentos.filter((p) => p.status === 'pago' && p.cupom_codigo).forEach((p) => {
+      const u = usos[p.cupom_codigo] || (usos[p.cupom_codigo] = { n: 0, desconto: 0 });
+      u.n += 1;
+      u.desconto += Number(p.desconto_valor || 0);
+    });
+    tabelaCupons.innerHTML = cupons.map((c) => {
+      const u = usos[c.codigo];
+      return `<tr>
+        <td data-rotulo="Cupom"><span class="codigo-cupom">${esc(c.codigo)}</span>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>Cadastrado em ${fmtData(c.created_at)}</small></td>
+        <td data-rotulo="Desconto" class="num">${Number(c.percentual).toLocaleString('pt-BR')}%</td>
+        <td data-rotulo="Status"><span data-etiqueta="${c.ativo ? 'ok' : 'neutro'}">${c.ativo ? 'Ativo' : 'Inativo'}</span></td>
+        <td data-rotulo="Usos pagos" class="num">${u ? u.n + '<small>− ' + brl(u.desconto) + ' em descontos</small>' : '0'}</td>
+        <td data-rotulo="Ações" class="acoes">
+          <button type="button" data-cupom-acao="percentual" data-cupom="${esc(c.id)}">${icone('editar')} Desconto</button>
+          <button type="button" data-cupom-acao="${c.ativo ? 'desativar' : 'ativar'}" data-cupom="${esc(c.id)}">${c.ativo ? 'Desativar' : 'Ativar'}</button>
+          <button type="button" class="botao-icone" data-cancelar data-cupom-acao="excluir" data-cupom="${esc(c.id)}" aria-label="Excluir o cupom ${esc(c.codigo)}" title="Excluir">${icone('remover')}</button>
+        </td>
+      </tr>`;
+    }).join('');
+    tabelaCupons.querySelectorAll('[data-cupom-acao]').forEach((b) => b.addEventListener('click', () => acaoCupom(b)));
+  }
+
+  function lerPercentual(valor) {
+    const n = Number(String(valor).replace(',', '.'));
+    return n > 0 && n < 100 ? Math.round(n * 100) / 100 : null;
+  }
+
+  async function cadastrarCupom(e) {
+    e.preventDefault();
+    mostrarErro('');
+    const codigo = document.getElementById('cupom-codigo').value.replace(/\s+/g, '').toUpperCase();
+    const percentual = lerPercentual(document.getElementById('cupom-percentual').value);
+    const descricao = document.getElementById('cupom-descricao').value.trim();
+    if (!/^[A-Z0-9_-]{3,40}$/.test(codigo)) { mostrarErro('Código do cupom: de 3 a 40 caracteres, só letras, números, - e _ (sem espaços nem acentos).'); return; }
+    if (!percentual) { mostrarErro('Desconto: informe uma porcentagem maior que 0 e menor que 100.'); return; }
+    if (cupons.some((c) => c.codigo === codigo)) { mostrarErro('Já existe um cupom com o código ' + codigo + '.'); return; }
+    const btn = formCupom.querySelector('button[type=submit]');
+    ocupado(btn, true, 'Salvando...');
+    const { error } = await db.from('cupons').insert({ codigo, percentual, ativo: true, descricao: descricao || null, criado_por: perfil.id });
+    ocupado(btn, false);
+    if (error) { mostrarErro(error.code === '23505' ? 'Já existe um cupom com o código ' + codigo + '.' : 'Não foi possível cadastrar: ' + error.message); return; }
+    formCupom.reset();
+    toast('Cupom ' + codigo + ' cadastrado e ativo.');
+    carregarCupons();
+  }
+
+  async function acaoCupom(btn) {
+    const c = cupons.find((x) => x.id === btn.dataset.cupom);
+    if (!c) return;
+    const acao = btn.dataset.cupomAcao;
+    mostrarErro('');
+    let campos = null;
+    if (acao === 'percentual') {
+      const novo = window.prompt(`Desconto do cupom ${c.codigo} (%):`, String(Number(c.percentual)).replace('.', ','));
+      if (novo === null) return;
+      const p = lerPercentual(novo);
+      if (!p) { mostrarErro('Desconto: informe uma porcentagem maior que 0 e menor que 100.'); return; }
+      campos = { percentual: p };
+    } else if (acao === 'ativar' || acao === 'desativar') {
+      if (acao === 'desativar' && !(await confirmarModal({
+        titulo: 'Desativar o cupom ' + c.codigo + '?',
+        texto: 'Ninguém mais consegue aplicar este cupom em novas compras, e ele sai das cobranças em aberto que ainda não foram pagas. Cobranças já pagas não mudam. Você pode ativar de novo quando quiser.',
+        confirmar: 'Desativar', cancelar: 'Manter ativo'
+      }))) return;
+      campos = { ativo: acao === 'ativar' };
+    } else if (acao === 'excluir') {
+      if (!(await confirmarModal({
+        titulo: 'Excluir o cupom ' + c.codigo + '?',
+        texto: 'O cupom deixa de existir e não pode mais ser usado. Cobranças já pagas continuam com o código e o desconto registrados. Se for só uma pausa, prefira desativar.',
+        confirmar: 'Excluir', cancelar: 'Cancelar', icone: 'remover'
+      }))) return;
+    }
+    ocupado(btn, true, '');
+    const { error } = acao === 'excluir'
+      ? await db.from('cupons').delete().eq('id', c.id)
+      : await db.from('cupons').update(campos).eq('id', c.id);
+    if (error) { ocupado(btn, false); mostrarErro('Não foi possível salvar: ' + error.message); return; }
+    toast(acao === 'excluir' ? 'Cupom ' + c.codigo + ' excluído.'
+      : acao === 'percentual' ? 'Desconto do cupom ' + c.codigo + ' agora é ' + Number(campos.percentual).toLocaleString('pt-BR') + '%.'
+      : 'Cupom ' + c.codigo + (campos.ativo ? ' ativado.' : ' desativado.'));
+    carregarCupons();
   }
 
   // ---------------- avisos do Mercado Pago ----------------

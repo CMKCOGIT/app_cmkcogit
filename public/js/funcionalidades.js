@@ -130,7 +130,10 @@
     });
     if (e1) { mostrarErro('Não foi possível solicitar: ' + e1.message); toast('Não foi possível solicitar: ' + e1.message, 'erro'); ocupado(btnPagar, false); return; }
     try {
-      await irParaCheckout({ pagamento_id: pagamentoId });
+      if (!(await irParaCheckout({ pagamento_id: pagamentoId }))) {
+        avisar('Pedido registrado. Você pode pagar depois em "Pagamentos".');
+        ocupado(btnPagar, false);
+      }
     } catch (e) {
       avisar('Pedido registrado. Você pode pagar depois em "Pagamentos".');
       mostrarErro(e.message);
