@@ -53,7 +53,7 @@ cmkcogit.com.br  ──"Continuar na plataforma"──►  app.cmkcogit.com.br/c
 | `perfil.html` | cliente | Nome, WhatsApp, CPF/CNPJ (mascarado), troca de e-mail (com confirmação), troca de senha e "sair de todos os dispositivos" |
 | `funcionalidades.html` | cliente | Adquirir nova funcionalidade para um projeto e pagar no Mercado Pago |
 | `admin-solicitacao.html?id=...` | admin | **Projeto da solicitação**: cliente (contato e CPF/CNPJ), formato, modelo, data, status, personalização completa (cores, imagens, todos os textos e links, seções ocultas), **Visualizar projeto** (abre o modelo no site com os dados do cliente, sem salvar nada), versões enviadas (baixar cada uma) e histórico com quem fez cada ação. Situação do pagamento em uma linha (bloqueado, liberado, pago) com link para Pagamentos e **Itens e valor** embutido na página (o mesmo editor do modal de Solicitações, `js/editor-solicitacao.js`: remover/adicionar itens, valor final, mensagem, prévia do comprovante, **Aprovar e liberar** e cancelar). Ações no painel lateral: **Iniciar análise**, **Solicitar ajustes** e **Enviar observação** |
-| `admin-pagamentos.html` | admin | **Pagamentos**: todas as cobranças (solicitações, funcionalidades e renovações) com cliente, origem (PLN/COG), status, vencida, "aguardando aprovação", busca, filtros de status e período e "consultar no Mercado Pago". Em destaque, **Precisam de revisão** (entrou dinheiro e nada foi liberado: valor divergente, duplicidade, cobrança cancelada, solicitação não aprovada) com o que fazer e **Marcar como resolvido** (`sql/34`). No fim, os últimos avisos do Mercado Pago. O menu mostra quantos esperam revisão |
+| `admin-pagamentos.html` | admin | **Pagamentos**: todas as cobranças (solicitações, funcionalidades e renovações) com cliente, origem (PLN/COG), status, vencida, "aguardando aprovação", busca, filtros de status e período e "consultar no Mercado Pago". Em destaque, **Precisam de revisão** (entrou dinheiro e nada foi liberado: valor divergente, duplicidade, cobrança cancelada, solicitação não aprovada) com o que fazer e **Marcar como resolvido** (`sql/34`). **Cupons de desconto** (`sql/36`): cadastrar, mudar o %, ativar/desativar e excluir. No fim, os últimos avisos do Mercado Pago. O menu mostra quantos esperam revisão |
 | `admin-projetos.html` | admin | **Projetos**: todos os projetos com etapa (x de 8), progresso, previsão, pagamento e pendências abertas; atrasados primeiro; filtros Ativos, Atrasados, Entrega em 7 dias, Aguardando cliente, Concluídos. "Abrir" leva ao `projeto.html` |
 | `admin.html` | admin | Solicitações (filtro de período feito no banco; `?editar=<id>` abre direto o modal de itens e valor): cada card abre o **modal de validação** — itens com checkbox ("Remover selecionados"), "+ Adicionar funcionalidade" (catálogo ou item personalizado, marcados como "adicionado pela equipe"), valor sugerido recalculado + valor final editável, mensagem ao cliente, resumo com prévia do comprovante, aprovação (quem/quando) e envio pelo WhatsApp; cancelar com motivo. Os avisos do Mercado Pago ficam em Pagamentos |
 | `comprovante.html?t=...` | público | Comprovante do pedido aprovado (link único e aleatório, sem login): itens, valor final, status do pagamento e a mensagem da equipe em destaque. "Baixar PDF" usa a impressão do navegador (Salvar como PDF) |
@@ -177,6 +177,10 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    orçamento de tokens. Seção só com o comentário-guia não vai para a IA, que então diz que não tem a informação.
    Escreva só fatos reais e, depois de mudar um `.md`, rode `npm run base` (gera `lib/base-conhecimento.gerada.js`,
    que vai junto no deploy; o `npm test` avisa se esquecer). Chave: usa `GROQ_API_KEY`; opcional `GROQ_API_KEY_ASSISTENTE` para uma chave só dele.
+
+19. Rode `36_cupons.sql` **antes** de publicar a versão com **cupons de desconto** (veja "Cupons de desconto" mais abaixo).
+   Cria a tabela `cupons` (já com `PODEJOVENS10` e `AQRP10` a 10%) e as colunas do cupom em `pagamentos`. Sem ele, a
+   etapa de pagamento não abre.
 
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
@@ -367,3 +371,20 @@ duplicidade, cobrança cancelada ou solicitação não aprovada (nesses casos na
 últimos 30 dias e aplica as aprovadas (Pix ou boleto pagos sem webhook nem "Já paguei").
 
 A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histórico, comprovante nem aviso, é removida pelo 33.
+
+### Cupons de desconto (sql/36)
+
+- **Cliente:** o botão "Pagar" (Minhas solicitações, Pagamentos e Funcionalidades) abre a **etapa de pagamento** antes do
+  Mercado Pago: valor original, campo **Cupom de desconto** com **Aplicar cupom**, confirmação "Cupom aplicado com sucesso",
+  desconto, total a pagar e **Remover cupom**. "Ir para o pagamento" abre o Mercado Pago já com o valor com desconto.
+- **Regras (no servidor, `lib/cupons.js`, pela rota `/api/checkout` com `acao` = `resumo`, `aplicar_cupom` ou `remover_cupom`):**
+  só vale código cadastrado e **ativo** na tabela `cupons`; **um cupom por compra** (para trocar, remove o atual); **sem limite**
+  de uso por cliente, CPF, e-mail ou conta; o desconto é calculado no servidor sobre o valor da cobrança (o navegador só manda
+  o código). Renovação de plano mensal/anual não aceita cupom (não é compra nova).
+- **Registro:** a cobrança guarda `cupom_codigo`, `cupom_percentual`, `valor_original`, `desconto_valor` e `valor` (= valor
+  cobrado). O banco recusa cobrança com cupom cujo valor não feche (`pagamentos_cupom_check`).
+- **Desativar ou excluir** (admin → Pagamentos → Cupons de desconto) impede novas aplicações. Em cobrança **em aberto**
+  com o cupom, ele sai antes de abrir o Mercado Pago e o cliente vê o novo valor. Cobranças **já pagas** não mudam
+  (o código e o desconto ficam copiados nelas, mesmo se o cupom for excluído). Mudar o % vale para as cobranças em aberto.
+- **Admin:** cadastrar (código, % e descrição), mudar o %, ativar/desativar e excluir; a lista mostra quantas cobranças
+  pagas usaram cada cupom e o total de desconto. As cobranças com cupom mostram o código e o desconto na tabela.

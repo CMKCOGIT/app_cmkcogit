@@ -1,12 +1,20 @@
 // POST /api/checkout   (cliente logado)
-// Corpo: { solicitacao_id }  ou  { pagamento_id }
-// Cria (ou reaproveita) a cobrança e a preferência do Mercado Pago e devolve o
-// link de pagamento. O VALOR SEMPRE vem do banco, nunca do navegador.
+// Corpo: { solicitacao_id }  ou  { pagamento_id }, mais o opcional acao:
+//   (sem acao)      cria (ou reaproveita) a cobrança e a preferência do Mercado Pago e
+//                   devolve o link de pagamento
+//   'resumo'        etapa de pagamento: valor original, cupom, desconto e valor final
+//   'aplicar_cupom' { codigo }: valida o cupom no banco e grava o desconto na cobrança
+//   'remover_cupom' tira o cupom da cobrança (volta ao valor original)
+// O VALOR SEMPRE vem do banco, nunca do navegador. Cupons: lib/cupons.js (sql/36).
+// (As ações de cupom ficam aqui porque o plano Hobby da Vercel aceita só 12 arquivos em api/.)
 import { criarDb } from '../lib/supabase.js';
 import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarErro, UUID, urlApp, urlPublica } from '../lib/http.js';
 import { criarPreferencia, linkDaPreferencia } from '../lib/mercadopago.js';
 import { texto } from '../lib/selecao.js';
 import { blackVencida } from '../lib/black-config.js';
+import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca } from '../lib/cupons.js';
+
+const ACOES = ['pagar', 'resumo', 'aplicar_cupom', 'remover_cupom'];
 
 const PRAZO_BLACK = 'O prazo para pagar com o preço da Black da Cogit terminou. Fale com a equipe pela plataforma para refazer o orçamento.';
 
@@ -33,6 +41,8 @@ export default async function handler(req, res) {
 
   let corpo;
   try { corpo = await lerCorpo(req, 2000); } catch { return erro(res, 400, 'Requisição inválida.'); }
+  const acao = corpo.acao == null ? 'pagar' : corpo.acao;
+  if (!ACOES.includes(acao)) return erro(res, 400, 'Ação inválida.');
 
   try {
     let pag = null;
@@ -62,6 +72,24 @@ export default async function handler(req, res) {
       }
     } else {
       return erro(res, 400, 'Informe a solicitação ou a cobrança.');
+    }
+
+    // ---- cupom de desconto (etapa de pagamento) ----
+    if (acao === 'aplicar_cupom') {
+      pag = await aplicarCupom(db, pag, corpo.codigo);
+      return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom ' + pag.cupom_codigo + ' aplicado com sucesso!' });
+    }
+    if (acao === 'remover_cupom') {
+      pag = await removerCupom(db, pag);
+      return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom removido.' });
+    }
+    // o cupom aplicado ainda vale? (o admin pode ter desativado, excluído ou mudado o %)
+    const conferido = await conferirCupom(db, pag);
+    pag = conferido.pag;
+    if (acao === 'resumo') return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: conferido.aviso });
+    if (conferido.aviso) {
+      // o valor mudou: o cliente confere antes de ir para o Mercado Pago
+      return json(res, 409, { ok: false, codigo: 'cupom_alterado', erro: conferido.aviso, ...resumoCobranca(pag) });
     }
 
     // Black: o link vence junto com o prazo de pagamento do pedido (e nunca depois das 72 h de sempre)
@@ -115,6 +143,7 @@ export default async function handler(req, res) {
     await db.atualizar('pagamentos', { id: 'eq.' + pag.id }, { link_pagamento: link, mp_preference_id: String(pref.id), link_criado_em: new Date().toISOString() });
     return json(res, 200, { ok: true, url: link, pagamento_id: pag.id });
   } catch (e) {
+    if (e instanceof ErroCupom) return json(res, e.status, { ok: false, codigo: e.codigo, erro: e.message });
     registrarErro('checkout', e);
     return erro(res, 502, 'Não foi possível abrir o pagamento agora. Tente novamente em instantes.');
   }
@@ -125,11 +154,9 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
   let pag = await db.um('pagamentos', filtro);
 
   if (pag) {
-    if (Number(pag.valor) !== Number(s.valor_final)) {
-      // admin mudou o valor: atualiza e descarta o link antigo
-      pag = await db.atualizar('pagamentos', { id: 'eq.' + pag.id }, {
-        valor: s.valor_final, link_pagamento: null, mp_preference_id: null
-      });
+    if (baseDaCobranca(pag) !== Number(s.valor_final)) {
+      // admin mudou o valor: atualiza (recalculando o cupom, se houver) e descarta o link antigo
+      pag = await trocarBase(db, pag, s.valor_final);
     }
     return pag;
   }

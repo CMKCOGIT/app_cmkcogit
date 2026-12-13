@@ -33,7 +33,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
-  <link rel="stylesheet" href="/css/plataforma.css?v=742ddf1de6">
+  <link rel="stylesheet" href="/css/plataforma.css?v=7559246a8b">
   <link rel="stylesheet" href="/css/identidade.css?v=5542c4f832">
   <link rel="stylesheet" href="/css/assistente.css?v=d8513037c9">
 </head>
@@ -106,6 +106,27 @@
       </table>
     </div>
 
+    <section aria-labelledby="titulo-cupons" class="secao-cupons" id="secao-cupons">
+      <div class="secao-topo"><h2 id="titulo-cupons">Cupons de desconto</h2></div>
+      <p class="nota">O cliente digita o cupom na etapa de pagamento. Um cupom por compra e sem limite de uso por cliente. Vale enquanto estiver cadastrado e ativo: desativar ou excluir impede novos usos e não muda cobranças já pagas. Renovações de plano não aceitam cupom.</p>
+      <form id="form-cupom" class="form-cupom" novalidate>
+        <p class="campo"><label for="cupom-codigo">Código</label>
+          <input type="text" id="cupom-codigo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ex.: PARCEIRO10" required></p>
+        <p class="campo"><label for="cupom-percentual">Desconto (%)</label>
+          <input type="number" id="cupom-percentual" min="0.01" max="99.99" step="0.01" value="10" inputmode="decimal" required></p>
+        <p class="campo"><label for="cupom-descricao">Descrição (opcional)</label>
+          <input type="text" id="cupom-descricao" maxlength="200" placeholder="Ex.: Parceria com ..."></p>
+        <button type="submit"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#adicionar"></use></svg> Cadastrar cupom</button>
+      </form>
+      <div class="tabela-rolagem">
+        <table class="tabela-limpa tabela-cupons">
+          <caption class="so-leitor-tela">Cupons de desconto</caption>
+          <thead><tr><th scope="col">Cupom</th><th scope="col">Desconto</th><th scope="col">Status</th><th scope="col">Usos pagos</th><th scope="col"><span class="so-leitor-tela">Ações</span></th></tr></thead>
+          <tbody id="tabela-cupons"><tr><td colspan="5"><p data-esqueleto-linha></p></td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
     <section aria-labelledby="titulo-eventos" class="secao-eventos">
       <div class="secao-topo"><h2 id="titulo-eventos">Últimos avisos do Mercado Pago</h2></div>
       <p class="nota">Tudo o que o Mercado Pago informou (webhook, volta do checkout, "Já paguei" e conciliação diária).</p>
@@ -120,8 +141,8 @@
   </main>
   <script src="js/vendor/supabase-2.45.4.min.js"></script>
   <script src="/config.js"></script>
-  <script src="js/app.js?v=27bfa020af"></script>
+  <script src="js/app.js?v=c09e12e7ee"></script>
   <script src="js/assistente.js?v=cb25ae8335"></script>
-  <script src="js/admin-pagamentos.js?v=6e6480d5e5"></script>
+  <script src="js/admin-pagamentos.js?v=c84c0f3243"></script>
 </body>
 </html>
