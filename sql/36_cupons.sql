@@ -56,8 +56,8 @@ revoke all on public.cupons from anon;
 
 -- cupons iniciais (parcerias): 10% cada
 insert into public.cupons (codigo, percentual, ativo, descricao) values
-  ('PODEJOVENS10', 10, true, 'Parceria Pode Jovens'),
-  ('AQRP10',       10, true, 'Parceria AQRP')
+  ('EJNPODJOVENS', 10, true, 'Parceria Pode Jovens'),
+  ('AQUIRP',       10, true, 'Parceria Aqui é Rio Preto')
 on conflict (codigo) do nothing;
 
 -- ---------------------------------------------------------------------

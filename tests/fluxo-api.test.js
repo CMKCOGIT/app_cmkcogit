@@ -21,8 +21,8 @@ let banco, mp, seq;
 beforeEach(() => {
   const perfis = Object.values(USUARIOS).map((u) => ({ id: u.id, cadastro_concluido_em: '2026-01-01T00:00:00Z', documento: '52998224725' }));
   const cupons = [
-    { id: uuid(), codigo: 'PODEJOVENS10', percentual: 10, ativo: true },
-    { id: uuid(), codigo: 'AQRP10', percentual: 10, ativo: true },
+    { id: uuid(), codigo: 'EJNPODJOVENS', percentual: 10, ativo: true },
+    { id: uuid(), codigo: 'AQUIRP', percentual: 10, ativo: true },
     { id: uuid(), codigo: 'ANTIGO20', percentual: 20, ativo: false }
   ];
   banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons };
@@ -558,7 +558,7 @@ async function solicitacaoAprovada(ref) {
 }
 const checkout = (corpo, token = 'tok-ana') => chamar('checkout', { token, corpo });
 
-test('cupom: resumo, aplicar PODEJOVENS10 (10%), valor do Mercado Pago com desconto e cupom registrado no pagamento', async () => {
+test('cupom: resumo, aplicar EJNPODJOVENS (10%), valor do Mercado Pago com desconto e cupom registrado no pagamento', async () => {
   const id = await solicitacaoAprovada('cupomaplicaref123456');
   const r = await checkout({ solicitacao_id: id, acao: 'resumo' });
   assert.equal(r.status, 200);
@@ -566,14 +566,14 @@ test('cupom: resumo, aplicar PODEJOVENS10 (10%), valor do Mercado Pago com desco
   assert.equal(mp.prefs.length, 0); // o resumo não abre o Mercado Pago
 
   // minúsculas e espaços são aceitos; o servidor normaliza
-  const a = await checkout({ pagamento_id: r.json.pagamento_id, acao: 'aplicar_cupom', codigo: ' podejovens10 ' });
+  const a = await checkout({ pagamento_id: r.json.pagamento_id, acao: 'aplicar_cupom', codigo: ' ejnpodjovens ' });
   assert.equal(a.status, 200);
   assert.deepEqual([a.json.valor_original, a.json.desconto, a.json.valor_final], [600, 60, 540]);
-  assert.deepEqual(a.json.cupom, { codigo: 'PODEJOVENS10', percentual: 10 });
+  assert.deepEqual(a.json.cupom, { codigo: 'EJNPODJOVENS', percentual: 10 });
   assert.match(a.json.aviso, /aplicado com sucesso/);
 
   const pag = banco.pagamentos.find((p) => p.id === r.json.pagamento_id);
-  assert.deepEqual([pag.cupom_codigo, pag.cupom_percentual, pag.valor_original, pag.desconto_valor, pag.valor], ['PODEJOVENS10', 10, 600, 60, 540]);
+  assert.deepEqual([pag.cupom_codigo, pag.cupom_percentual, pag.valor_original, pag.desconto_valor, pag.valor], ['EJNPODJOVENS', 10, 600, 60, 540]);
 
   const c = await checkout({ pagamento_id: pag.id });
   assert.equal(c.status, 200);
@@ -582,12 +582,12 @@ test('cupom: resumo, aplicar PODEJOVENS10 (10%), valor do Mercado Pago com desco
   const pago = mpPagou(pag.id, 540);
   const v = await chamar('verificar-pagamento', { token: 'tok-ana', corpo: { pagamento_id: pag.id, payment_id: String(pago.id) } });
   assert.equal(v.json.resultado, 'pago');
-  assert.equal(pag.cupom_codigo, 'PODEJOVENS10');
+  assert.equal(pag.cupom_codigo, 'EJNPODJOVENS');
 });
 
 test('cupom: o valor nunca vem do navegador (valor, desconto ou percentual enviados são ignorados)', async () => {
   const id = await solicitacaoAprovada('cupomfraudeeref12345');
-  const r = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10', valor: 1, desconto: 599, percentual: 99, valor_final: 1 });
+  const r = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP', valor: 1, desconto: 599, percentual: 99, valor_final: 1 });
   assert.equal(r.status, 200);
   assert.equal(r.json.valor_final, 540);
   const c = await checkout({ solicitacao_id: id, valor: 1 });
@@ -597,7 +597,7 @@ test('cupom: o valor nunca vem do navegador (valor, desconto ou percentual envia
 
 test('cupom: só os cadastrados e ativos; código inexistente ou desativado é recusado', async () => {
   const id = await solicitacaoAprovada('cupominvalidoref1234');
-  for (const codigo of ['DESCONTO50', 'ANTIGO20', 'PODEJOVENS', '', '<script>']) {
+  for (const codigo of ['DESCONTO50', 'ANTIGO20', 'PODEJOVENS', 'PODEJOVENS10', 'AQRP10', 'AQUI RP 10', '', '<script>']) {
     const r = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo });
     assert.ok([400, 422].includes(r.status), codigo);
     assert.equal(r.json.ok, false);
@@ -609,15 +609,15 @@ test('cupom: só os cadastrados e ativos; código inexistente ou desativado é r
 
 test('cupom: um por compra; para trocar, remove e aplica o outro', async () => {
   const id = await solicitacaoAprovada('cupomumsoref12345678');
-  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'PODEJOVENS10' });
-  const segundo = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'EJNPODJOVENS' });
+  const segundo = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(segundo.status, 409);
   assert.equal(segundo.json.codigo, 'cupom_ja_aplicado');
   const pag = banco.pagamentos.find((p) => p.solicitacao_id === id);
-  assert.deepEqual([pag.cupom_codigo, pag.valor], ['PODEJOVENS10', 540]); // nada somou
+  assert.deepEqual([pag.cupom_codigo, pag.valor], ['EJNPODJOVENS', 540]); // nada somou
 
   // o mesmo cupom de novo não desconta duas vezes
-  const repetido = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'PODEJOVENS10' });
+  const repetido = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'EJNPODJOVENS' });
   assert.equal(repetido.status, 200);
   assert.equal(pag.valor, 540);
 
@@ -626,43 +626,43 @@ test('cupom: um por compra; para trocar, remove e aplica o outro', async () => {
   assert.deepEqual([sem.json.valor_final, sem.json.cupom], [600, null]);
   assert.deepEqual([pag.valor, pag.cupom_codigo, pag.valor_original, pag.desconto_valor], [600, null, null, null]);
 
-  const outro = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  const outro = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(outro.status, 200);
-  assert.deepEqual([pag.valor, pag.cupom_codigo], [540, 'AQRP10']);
+  assert.deepEqual([pag.valor, pag.cupom_codigo], [540, 'AQUIRP']);
 });
 
 test('cupom: sem limite por cliente — o mesmo cupom em várias compras da mesma pessoa e de outras', async () => {
   for (const [i, token] of [[1, 'tok-ana'], [2, 'tok-ana'], [3, 'tok-ana'], [4, 'tok-bia']]) {
     const r = await chamar('solicitacoes', { token, corpo: { cfg: cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomilimitadoref00' + i) } });
     aprovarPelaCmk(r.json.solicitacao.id);
-    const a = await checkout({ solicitacao_id: r.json.solicitacao.id, acao: 'aplicar_cupom', codigo: 'AQRP10' }, token);
+    const a = await checkout({ solicitacao_id: r.json.solicitacao.id, acao: 'aplicar_cupom', codigo: 'AQUIRP' }, token);
     assert.equal(a.status, 200, 'compra ' + i);
     const pago = mpPagou(a.json.pagamento_id, 540);
     const v = await chamar('verificar-pagamento', { token, corpo: { pagamento_id: a.json.pagamento_id, payment_id: String(pago.id) } });
     assert.equal(v.json.resultado, 'pago');
   }
-  assert.equal(banco.pagamentos.filter((p) => p.status === 'pago' && p.cupom_codigo === 'AQRP10').length, 4);
+  assert.equal(banco.pagamentos.filter((p) => p.status === 'pago' && p.cupom_codigo === 'AQUIRP').length, 4);
 });
 
 test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes do Mercado Pago; cobrança já paga não muda', async () => {
   // cobrança já paga com o cupom
   const idPago = await solicitacaoAprovada('cupompagoantesref123');
-  const a = await checkout({ solicitacao_id: idPago, acao: 'aplicar_cupom', codigo: 'PODEJOVENS10' });
+  const a = await checkout({ solicitacao_id: idPago, acao: 'aplicar_cupom', codigo: 'EJNPODJOVENS' });
   await checkout({ solicitacao_id: idPago });
   const pago = mpPagou(a.json.pagamento_id, 540);
   await chamar('verificar-pagamento', { token: 'tok-ana', corpo: { pagamento_id: a.json.pagamento_id, payment_id: String(pago.id) } });
 
   // cobrança em aberto com o cupom e link já criado
   const id = await solicitacaoAprovada('cupomdesativaref1234');
-  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'PODEJOVENS10' });
+  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'EJNPODJOVENS' });
   await checkout({ solicitacao_id: id });
   const prefs = mp.prefs.length;
 
-  banco.cupons.find((c) => c.codigo === 'PODEJOVENS10').ativo = false;
+  banco.cupons.find((c) => c.codigo === 'EJNPODJOVENS').ativo = false;
 
   // não aplica mais em compra nova
   const idNovo = await solicitacaoAprovada('cupomdesativaref5678');
-  const novo = await checkout({ solicitacao_id: idNovo, acao: 'aplicar_cupom', codigo: 'PODEJOVENS10' });
+  const novo = await checkout({ solicitacao_id: idNovo, acao: 'aplicar_cupom', codigo: 'EJNPODJOVENS' });
   assert.equal(novo.status, 422);
 
   // na cobrança em aberto: o pagamento é recusado com o valor novo para o cliente conferir
@@ -677,13 +677,13 @@ test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes
 
   // a cobrança paga continua com o cupom e o desconto registrados
   const pagaAntes = banco.pagamentos.find((p) => p.id === a.json.pagamento_id);
-  assert.deepEqual([pagaAntes.status, pagaAntes.cupom_codigo, pagaAntes.desconto_valor, pagaAntes.valor], ['pago', 'PODEJOVENS10', 60, 540]);
+  assert.deepEqual([pagaAntes.status, pagaAntes.cupom_codigo, pagaAntes.desconto_valor, pagaAntes.valor], ['pago', 'EJNPODJOVENS', 60, 540]);
 
   // excluído (cupom_id vira null pelo banco): também sai no resumo
   const id3 = await solicitacaoAprovada('cupomexcluidoref1234');
-  await checkout({ solicitacao_id: id3, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  await checkout({ solicitacao_id: id3, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   const pag3 = banco.pagamentos.find((p) => p.solicitacao_id === id3);
-  banco.cupons = banco.cupons.filter((x) => x.codigo !== 'AQRP10');
+  banco.cupons = banco.cupons.filter((x) => x.codigo !== 'AQUIRP');
   pag3.cupom_id = null;
   const r3 = await checkout({ solicitacao_id: id3, acao: 'resumo' });
   assert.deepEqual([r3.json.valor_final, r3.json.cupom], [600, null]);
@@ -692,7 +692,7 @@ test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes
 
 test('cupom: a equipe muda o valor aprovado depois do cupom aplicado → desconto recalculado sobre o novo valor', async () => {
   const id = await solicitacaoAprovada('cupomnovovalorref123');
-  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   banco.solicitacoes.find((s) => s.id === id).valor_final = 1490;
   const r = await checkout({ solicitacao_id: id, acao: 'resumo' });
   assert.deepEqual([r.json.valor_original, r.json.desconto, r.json.valor_final], [1490, 149, 1341]);
@@ -701,14 +701,14 @@ test('cupom: a equipe muda o valor aprovado depois do cupom aplicado → descont
 test('cupom: renovação de plano não aceita cupom; cobrança paga não muda; outro cliente não mexe', async () => {
   const ren = { id: uuid(), cliente_id: USUARIOS['tok-ana'].id, assinatura_id: uuid(), descricao: 'Renovação', valor: 99, status: 'pendente' };
   banco.pagamentos.push(ren);
-  const r = await checkout({ pagamento_id: ren.id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  const r = await checkout({ pagamento_id: ren.id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(r.status, 422);
   assert.equal(ren.valor, 99);
   const resumo = await checkout({ pagamento_id: ren.id, acao: 'resumo' });
   assert.equal(resumo.json.aceita_cupom, false);
 
   const id = await solicitacaoAprovada('cupomalheioref123456');
-  const alheio = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' }, 'tok-bia');
+  const alheio = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' }, 'tok-bia');
   assert.equal(alheio.status, 404);
 
   const acao = await checkout({ solicitacao_id: id, acao: 'apagar_tudo' });
