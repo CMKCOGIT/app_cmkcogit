@@ -41,6 +41,7 @@
       limparPendente();
       tentar.hidden = true;
       destaque = r.solicitacao.id;
+      if (r.cupom && !r.cupom.guardado) toast(textoCupom(r.cupom).trim(), 'erro');
       if (cfg.personalizacao) {
         const envio = await vincularPersonalizacao(cfg.ref, r.solicitacao.id).catch(() => 'falhou');
         avisar(envio === 'enviado'
@@ -57,7 +58,7 @@
         return;
       }
       // toda solicitação passa pela análise da CMK antes do pagamento (preço fechado ou sob medida)
-      avisar('Solução enviada! A equipe da CMK vai analisar o projeto e liberar o pagamento aqui. Avisaremos você pelo sino e pelo seu contato.');
+      avisar('Solução enviada! A equipe da CMK vai analisar o projeto e liberar o pagamento aqui. Avisaremos você pelo sino e pelo seu contato.' + textoCupom(r.cupom));
     } catch (e) {
       avisar('');
       if (e.status === 400) {
@@ -70,6 +71,14 @@
         tentar.hidden = false;
       }
     }
+  }
+
+  // cupom digitado no "Monte sua solução" do site (sql/40)
+  function textoCupom(c) {
+    if (!c) return '';
+    return c.guardado
+      ? ' Cupom ' + c.codigo + ' guardado: o desconto entra automaticamente no pagamento.'
+      : ' O cupom ' + c.codigo + ' não está mais disponível. Se tiver outro, use na etapa de pagamento.';
   }
 
   let todas = [];
@@ -251,6 +260,7 @@
       </section>
       <section class="resumo-investimento" aria-label="Investimento">
         <p><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong></p>
+        ${s.cupom_codigo && s.status !== 'paga' && s.status !== 'cancelada' ? `<p class="nota">${icone('ok')} Cupom ${esc(s.cupom_codigo)} do site: o desconto entra na etapa de pagamento.</p>` : ''}
       </section>
       ${blocoSituacao(s)}
       ${blocoPersonalizacao(s)}

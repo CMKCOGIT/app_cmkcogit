@@ -568,7 +568,8 @@ function resumoPendenteHtml(cfg) {
     return '<li>' + esc(s.nome || s.id) + formato + '</li>';
   });
   (cfg.complementos || []).forEach((c) => itens.push('<li>+ ' + esc(c.nome || c.id) + '</li>'));
-  return '<ul>' + itens.join('') + '</ul>' + (cfg.estimativa ? '<p>Estimativa vista no site: ' + esc(cfg.estimativa) + '</p>' : '');
+  return '<ul>' + itens.join('') + '</ul>' + (cfg.estimativa ? '<p>Estimativa vista no site: ' + esc(cfg.estimativa) + '</p>' : '')
+    + (cfg.cupom ? '<p>Cupom ' + esc(cfg.cupom) + ' guardado: o desconto entra no pagamento, depois da aprovação da CMK.</p>' : '');
 }
 
 // Depois do login: continuar a solução do site ou ir para o início
@@ -919,7 +920,8 @@ async function irParaCheckout(corpo) {
     });
 
     render();
-    if (resumo.aviso) mensagem(resumo.aviso, 'erro');
+    // aviso_tipo 'ok': o cupom do site foi aplicado sozinho (sql/40)
+    if (resumo.aviso) mensagem(resumo.aviso, resumo.aviso_tipo === 'ok' ? 'ok' : 'erro');
     dlg.showModal();
     (resumo.cupom || !resumo.aceita_cupom ? $('[data-confirmar]') : campo).focus();
   });
