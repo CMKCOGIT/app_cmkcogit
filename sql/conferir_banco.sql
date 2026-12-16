@@ -164,8 +164,10 @@ dados as (
        'select exists (select 1 from information_schema.columns where table_schema = ''public'' and table_name = ''solicitacoes'' and column_name = ''codigo'' and column_default like ''%PLN-%'') as ok'),
       ('17_codigo_plano', 'dados', 'nenhuma solicitação com código SOL antigo', 'public.solicitacoes',
        'select not exists (select 1 from public.solicitacoes where codigo like ''SOL-%'') as ok'),
-      ('36_cupons', 'dados', 'cupons PODEJOVENS10 e AQRP10 cadastrados', 'public.cupons',
-       'select (select count(*) from public.cupons where codigo in (''PODEJOVENS10'', ''AQRP10'')) = 2 as ok')
+      ('36_cupons', 'dados', 'cupons PODEJOVENS10 e AQUIRP cadastrados', 'public.cupons',
+       'select (select count(*) from public.cupons where codigo in (''PODEJOVENS10'', ''AQUIRP'')) = 2 as ok'),
+      ('37_cupom_aquirp', 'dados', 'cupom antigo AQRP10 não existe mais', 'public.cupons',
+       'select not exists (select 1 from public.cupons where codigo = ''AQRP10'') as ok')
     ) as d(arquivo, o_que, nome, tabela, consulta)
 ),
 tudo as (

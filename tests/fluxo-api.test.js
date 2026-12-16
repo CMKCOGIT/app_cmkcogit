@@ -22,7 +22,7 @@ beforeEach(() => {
   const perfis = Object.values(USUARIOS).map((u) => ({ id: u.id, cadastro_concluido_em: '2026-01-01T00:00:00Z', documento: '52998224725' }));
   const cupons = [
     { id: uuid(), codigo: 'PODEJOVENS10', percentual: 10, ativo: true },
-    { id: uuid(), codigo: 'AQRP10', percentual: 10, ativo: true },
+    { id: uuid(), codigo: 'AQUIRP', percentual: 10, ativo: true },
     { id: uuid(), codigo: 'ANTIGO20', percentual: 20, ativo: false }
   ];
   banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons };
@@ -587,7 +587,7 @@ test('cupom: resumo, aplicar PODEJOVENS10 (10%), valor do Mercado Pago com desco
 
 test('cupom: o valor nunca vem do navegador (valor, desconto ou percentual enviados são ignorados)', async () => {
   const id = await solicitacaoAprovada('cupomfraudeeref12345');
-  const r = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10', valor: 1, desconto: 599, percentual: 99, valor_final: 1 });
+  const r = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP', valor: 1, desconto: 599, percentual: 99, valor_final: 1 });
   assert.equal(r.status, 200);
   assert.equal(r.json.valor_final, 540);
   const c = await checkout({ solicitacao_id: id, valor: 1 });
@@ -597,7 +597,7 @@ test('cupom: o valor nunca vem do navegador (valor, desconto ou percentual envia
 
 test('cupom: só os cadastrados e ativos; código inexistente ou desativado é recusado', async () => {
   const id = await solicitacaoAprovada('cupominvalidoref1234');
-  for (const codigo of ['DESCONTO50', 'ANTIGO20', 'PODEJOVENS', '', '<script>']) {
+  for (const codigo of ['DESCONTO50', 'ANTIGO20', 'PODEJOVENS', 'AQRP10', 'AQUI RP 10', '', '<script>']) {
     const r = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo });
     assert.ok([400, 422].includes(r.status), codigo);
     assert.equal(r.json.ok, false);
@@ -610,7 +610,7 @@ test('cupom: só os cadastrados e ativos; código inexistente ou desativado é r
 test('cupom: um por compra; para trocar, remove e aplica o outro', async () => {
   const id = await solicitacaoAprovada('cupomumsoref12345678');
   await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'PODEJOVENS10' });
-  const segundo = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  const segundo = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(segundo.status, 409);
   assert.equal(segundo.json.codigo, 'cupom_ja_aplicado');
   const pag = banco.pagamentos.find((p) => p.solicitacao_id === id);
@@ -626,22 +626,22 @@ test('cupom: um por compra; para trocar, remove e aplica o outro', async () => {
   assert.deepEqual([sem.json.valor_final, sem.json.cupom], [600, null]);
   assert.deepEqual([pag.valor, pag.cupom_codigo, pag.valor_original, pag.desconto_valor], [600, null, null, null]);
 
-  const outro = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  const outro = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(outro.status, 200);
-  assert.deepEqual([pag.valor, pag.cupom_codigo], [540, 'AQRP10']);
+  assert.deepEqual([pag.valor, pag.cupom_codigo], [540, 'AQUIRP']);
 });
 
 test('cupom: sem limite por cliente — o mesmo cupom em várias compras da mesma pessoa e de outras', async () => {
   for (const [i, token] of [[1, 'tok-ana'], [2, 'tok-ana'], [3, 'tok-ana'], [4, 'tok-bia']]) {
     const r = await chamar('solicitacoes', { token, corpo: { cfg: cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomilimitadoref00' + i) } });
     aprovarPelaCmk(r.json.solicitacao.id);
-    const a = await checkout({ solicitacao_id: r.json.solicitacao.id, acao: 'aplicar_cupom', codigo: 'AQRP10' }, token);
+    const a = await checkout({ solicitacao_id: r.json.solicitacao.id, acao: 'aplicar_cupom', codigo: 'AQUIRP' }, token);
     assert.equal(a.status, 200, 'compra ' + i);
     const pago = mpPagou(a.json.pagamento_id, 540);
     const v = await chamar('verificar-pagamento', { token, corpo: { pagamento_id: a.json.pagamento_id, payment_id: String(pago.id) } });
     assert.equal(v.json.resultado, 'pago');
   }
-  assert.equal(banco.pagamentos.filter((p) => p.status === 'pago' && p.cupom_codigo === 'AQRP10').length, 4);
+  assert.equal(banco.pagamentos.filter((p) => p.status === 'pago' && p.cupom_codigo === 'AQUIRP').length, 4);
 });
 
 test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes do Mercado Pago; cobrança já paga não muda', async () => {
@@ -681,9 +681,9 @@ test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes
 
   // excluído (cupom_id vira null pelo banco): também sai no resumo
   const id3 = await solicitacaoAprovada('cupomexcluidoref1234');
-  await checkout({ solicitacao_id: id3, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  await checkout({ solicitacao_id: id3, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   const pag3 = banco.pagamentos.find((p) => p.solicitacao_id === id3);
-  banco.cupons = banco.cupons.filter((x) => x.codigo !== 'AQRP10');
+  banco.cupons = banco.cupons.filter((x) => x.codigo !== 'AQUIRP');
   pag3.cupom_id = null;
   const r3 = await checkout({ solicitacao_id: id3, acao: 'resumo' });
   assert.deepEqual([r3.json.valor_final, r3.json.cupom], [600, null]);
@@ -692,7 +692,7 @@ test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes
 
 test('cupom: a equipe muda o valor aprovado depois do cupom aplicado → desconto recalculado sobre o novo valor', async () => {
   const id = await solicitacaoAprovada('cupomnovovalorref123');
-  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   banco.solicitacoes.find((s) => s.id === id).valor_final = 1490;
   const r = await checkout({ solicitacao_id: id, acao: 'resumo' });
   assert.deepEqual([r.json.valor_original, r.json.desconto, r.json.valor_final], [1490, 149, 1341]);
@@ -701,14 +701,14 @@ test('cupom: a equipe muda o valor aprovado depois do cupom aplicado → descont
 test('cupom: renovação de plano não aceita cupom; cobrança paga não muda; outro cliente não mexe', async () => {
   const ren = { id: uuid(), cliente_id: USUARIOS['tok-ana'].id, assinatura_id: uuid(), descricao: 'Renovação', valor: 99, status: 'pendente' };
   banco.pagamentos.push(ren);
-  const r = await checkout({ pagamento_id: ren.id, acao: 'aplicar_cupom', codigo: 'AQRP10' });
+  const r = await checkout({ pagamento_id: ren.id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(r.status, 422);
   assert.equal(ren.valor, 99);
   const resumo = await checkout({ pagamento_id: ren.id, acao: 'resumo' });
   assert.equal(resumo.json.aceita_cupom, false);
 
   const id = await solicitacaoAprovada('cupomalheioref123456');
-  const alheio = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQRP10' }, 'tok-bia');
+  const alheio = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' }, 'tok-bia');
   assert.equal(alheio.status, 404);
 
   const acao = await checkout({ solicitacao_id: id, acao: 'apagar_tudo' });

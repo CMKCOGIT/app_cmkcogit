@@ -17,7 +17,7 @@ test('percentual e base fora da faixa são recusados', () => {
 
 test('código normalizado: maiúsculas e sem espaços', () => {
   assert.equal(normalizarCodigo(' podeJovens10 '), 'PODEJOVENS10');
-  assert.equal(normalizarCodigo('aq rp10'), 'AQRP10');
+  assert.equal(normalizarCodigo(' aqui rp '), 'AQUIRP');
   assert.equal(normalizarCodigo(null), '');
 });
 
@@ -26,6 +26,6 @@ test('renovação de plano não aceita cupom; resumo com e sem cupom', () => {
   assert.equal(aceitaCupom({ id: 'x', solicitacao_id: 's' }), true);
   assert.deepEqual(resumoCobranca({ id: 'p', descricao: 'd', valor: 600 }),
     { pagamento_id: 'p', descricao: 'd', valor_original: 600, desconto: 0, valor_final: 600, cupom: null, aceita_cupom: true });
-  assert.deepEqual(resumoCobranca({ id: 'p', descricao: 'd', valor: 540, valor_original: 600, desconto_valor: 60, cupom_codigo: 'AQRP10', cupom_percentual: 10 }),
-    { pagamento_id: 'p', descricao: 'd', valor_original: 600, desconto: 60, valor_final: 540, cupom: { codigo: 'AQRP10', percentual: 10 }, aceita_cupom: true });
+  assert.deepEqual(resumoCobranca({ id: 'p', descricao: 'd', valor: 540, valor_original: 600, desconto_valor: 60, cupom_codigo: 'AQUIRP', cupom_percentual: 10 }),
+    { pagamento_id: 'p', descricao: 'd', valor_original: 600, desconto: 60, valor_final: 540, cupom: { codigo: 'AQUIRP', percentual: 10 }, aceita_cupom: true });
 });

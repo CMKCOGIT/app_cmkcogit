@@ -179,8 +179,10 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    que vai junto no deploy; o `npm test` avisa se esquecer). Chave: usa `GROQ_API_KEY`; opcional `GROQ_API_KEY_ASSISTENTE` para uma chave só dele.
 
 19. Rode `36_cupons.sql` **antes** de publicar a versão com **cupons de desconto** (veja "Cupons de desconto" mais abaixo).
-   Cria a tabela `cupons` (já com `PODEJOVENS10` e `AQRP10` a 10%) e as colunas do cupom em `pagamentos`. Sem ele, a
+   Cria a tabela `cupons` (já com `PODEJOVENS10` e `AQUIRP` a 10%) e as colunas do cupom em `pagamentos`. Sem ele, a
    etapa de pagamento não abre.
+   Já rodou o 36 com o cupom antigo `AQRP10`? Rode também `37_cupom_aquirp.sql`: o cupom da parceria Aqui é Rio Preto
+   passa a ser **AQUIRP** (o AQRP10 deixa de valer).
 
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
