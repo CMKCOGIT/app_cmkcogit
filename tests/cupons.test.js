@@ -16,7 +16,7 @@ test('percentual e base fora da faixa são recusados', () => {
 });
 
 test('código normalizado: maiúsculas e sem espaços', () => {
-  assert.equal(normalizarCodigo(' podeJovens10 '), 'PODEJOVENS10');
+  assert.equal(normalizarCodigo(' ejnPodJovens '), 'EJNPODJOVENS');
   assert.equal(normalizarCodigo(' aqui rp '), 'AQUIRP');
   assert.equal(normalizarCodigo(null), '');
 });
