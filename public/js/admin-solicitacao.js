@@ -114,7 +114,7 @@
           <div><dt>Status</dt><dd>${etiquetaStatus('solicitacao', s.status)}</dd></div>
           <div><dt>Valor de referência</dt><dd>${brl(s.valor_calculado)}</dd></div>
           <div><dt>Valor aprovado</dt><dd>${s.valor_final != null ? brl(s.valor_final) : '—'}</dd></div>
-          ${s.cupom_codigo ? `<div><dt>Cupom do site</dt><dd>${esc(s.cupom_codigo)}${s.cupom_id ? ' · entra no pagamento' : ' · excluído'}</dd></div>` : ''}
+          ${s.cupom_codigo ? `<div><dt>Cupom do site</dt><dd data-cupom-site>${esc(s.cupom_codigo)}${s.cupom_id ? ' · entra no pagamento' : ' · excluído'}</dd></div>` : ''}
         </dl>
         <p><strong>Itens:</strong> ${itens.map((i) => esc(i.nome + (i.variante_nome ? ' (' + i.variante_nome + ')' : ''))).join(', ') || '—'}</p>
         ${s.notas ? `<details><summary>Contexto informado pelo cliente</summary><p class="texto-livre">${esc(s.notas)}</p></details>` : ''}
@@ -141,6 +141,14 @@
         <ul class="lista-simples">${versoes.map((v) => `<li><strong>Versão ${v.numero}</strong> · ${fmtDataHora(v.created_at)} · ${v.personalizada ? 'com personalização' : 'sem personalização'}${v.numero === Number(s.versao_aprovada) ? ' · <span data-etiqueta="ok">aprovada</span>' : ''}
           ${v.personalizada ? ` <button type="button" class="botao-texto" data-baixar-versao="${v.numero}">Baixar (.json)</button>` : ''}</li>`).join('')}</ul>
       </section>` : ''}`;
+    // cupom do site: valor com o desconto (prévia; o servidor aplica quando a cobrança é criada)
+    if (s.cupom_codigo && s.cupom_id && !['paga', 'cancelada'].includes(s.status) && !(s.pagamentos || []).some((p) => p.status === 'pendente')) {
+      regraCupomSite(s.cupom_codigo).then((regra) => {
+        const alvo = principal.querySelector('[data-cupom-site]');
+        const texto = textoCupomSolicitacao(s, regra, null);
+        if (alvo && texto) alvo.textContent = texto + (regra ? ' · entra no pagamento' : '');
+      });
+    }
 
     document.getElementById('slot-editor').replaceWith(secaoEditor);
     // reabre com os dados novos, a menos que o admin esteja no meio de uma edição não salva

@@ -169,6 +169,7 @@
   if (pendente) {
     document.getElementById('pendente').hidden = false;
     document.getElementById('pendente-resumo').innerHTML = resumoPendenteHtml(pendente);
+    completarCupomPendente(document.getElementById('pendente-resumo'), pendente); // valor com o cupom do site
     definirModoSemAnimacao('cadastro');
   }
 
