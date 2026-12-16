@@ -1724,6 +1724,12 @@ a.widget-item:hover { border-color: rgba(26, 44, 82, 0.32); background: var(--li
 .sol-valor { display: grid; margin: 0; }
 .sol-valor small { font-size: var(--text-xs); }
 .sol-valor strong { font-family: var(--font-heading); font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+/* cupom digitado no site (sql/40): valor com desconto antes do pagamento */
+.sol-cupom { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 0; color: var(--color-success-700, #15803D); font-size: var(--text-sm); font-weight: 600; line-height: 1.35; }
+.sol-valor .sol-cupom { font-size: var(--text-xs); }
+p.sol-cupom { display: block; padding: 10px 12px; border: 1px solid color-mix(in srgb, #16A34A 45%, transparent); border-radius: 2px; background: color-mix(in srgb, #16A34A 7%, transparent); }
+p.sol-cupom small { font-weight: 400; color: var(--color-text-muted, #55595E); }
+.sol-cupom svg { flex: none; width: 1em; height: 1em; margin-top: .15em; }
 .sol-card .pagina-acoes { width: auto; margin: 0; }
 .sol-card .pagina-acoes button { min-height: 42px; }
 

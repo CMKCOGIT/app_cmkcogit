@@ -130,7 +130,10 @@ body.acesso > footer, body.acesso > nav { grid-column: 2; }
 /* Login / cadastro: o painel da marca ocupa a metade esquerda; o formulário ativo fica à direita */
 body.acesso.login { display: block !important; }
 body.acesso.login::after { content: none !important; }
+/* pointer-events: none — a logo é só decoração; no celular a faixa dela ficava por cima do
+   "Voltar para o site" e o toque não chegava ao link */
 body.acesso.login::before {
+  pointer-events: none;
   position: absolute; z-index: 3; top: clamp(32px, 4.5vw, 56px); left: clamp(32px, 4.2vw, 72px);
   width: 150px !important; height: 42px !important; min-height: 0; background: url(../assets/marca/cogit-logo-papel.svg) left center / contain no-repeat !important;
 }

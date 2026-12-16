@@ -327,6 +327,52 @@ function valorSolicitacao(s) {
   return 'Definido na análise da CMK';
 }
 
+// ---------------------------------------------------------------------
+// Cupom digitado no "Monte sua solução" do site (sql/40): mostra o desconto já na plataforma,
+// antes do pagamento. A regra vem do servidor (GET /api/solicitacoes?cupom=); o valor cobrado é
+// sempre calculado no servidor quando a cobrança é criada (sobre o valor aprovado pela CMK).
+// ---------------------------------------------------------------------
+const regrasCupomSite = {};
+function regraCupomSite(codigo) {
+  const c = String(codigo || '').toUpperCase();
+  if (!/^[A-Z0-9_-]{3,40}$/.test(c)) return Promise.resolve(null);
+  if (!regrasCupomSite[c]) {
+    regrasCupomSite[c] = fetch('/api/solicitacoes?cupom=' + encodeURIComponent(c), { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((r) => (r && r.ok ? (r.valido && r.cupom ? r.cupom : false) : null))
+      .catch(() => null); // sem conexão: null (não diz que o cupom é inválido)
+  }
+  return regrasCupomSite[c];
+}
+// { percentual, desconto, total } do cupom sobre este valor (mesma regra do servidor, em centavos)
+function descontoCupom(regra, base) {
+  const b = Math.round(Number(base) * 100);
+  if (!regra || !(b > 0)) return null;
+  const faixa = regra.valor_faixa != null && regra.percentual_faixa != null && b >= Math.round(Number(regra.valor_faixa) * 100);
+  const p = Number(faixa ? regra.percentual_faixa : regra.percentual);
+  const d = Math.round((b * p) / 100);
+  return { percentual: p, desconto: d / 100, total: (b - d) / 100 };
+}
+const pctCupom = (n) => Number(n).toLocaleString('pt-BR') + '%';
+// Texto do cupom de uma solicitação (lista e detalhes).
+// cobranca: a cobrança em aberto da solicitação, se já existir (aí vale o que está nela).
+function textoCupomSolicitacao(s, regra, cobranca) {
+  if (!s.cupom_codigo || s.status === 'paga' || s.status === 'cancelada') return '';
+  if (cobranca) {
+    return cobranca.cupom_codigo
+      ? `Com o cupom ${cobranca.cupom_codigo}: ${brl(cobranca.valor)} (− ${brl(cobranca.desconto_valor)})`
+      : '';
+  }
+  if (regra === false) return `O cupom ${s.cupom_codigo} usado no site não está mais disponível.`;
+  const exato = s.valor_final != null;
+  const base = exato ? s.valor_final : Number(s.valor_calculado) > 0 ? s.valor_calculado : null;
+  const calc = descontoCupom(regra, base);
+  if (!calc) return `Cupom ${s.cupom_codigo} do site: o desconto entra no pagamento.`;
+  return exato
+    ? `Com o cupom ${s.cupom_codigo} (${pctCupom(calc.percentual)}): ${brl(calc.total)} (− ${brl(calc.desconto)})`
+    : `Com o cupom ${s.cupom_codigo} (${pctCupom(calc.percentual)}): a partir de ${brl(calc.total)} (− ${brl(calc.desconto)})`;
+}
+
 // Só links da própria plataforma (as notificações são geradas pelo banco)
 function linkInterno(link) {
   return /^[a-z-]+\.html([?#][\w=&%#.-]*)?$/i.test(link || '');
@@ -569,7 +615,21 @@ function resumoPendenteHtml(cfg) {
   });
   (cfg.complementos || []).forEach((c) => itens.push('<li>+ ' + esc(c.nome || c.id) + '</li>'));
   return '<ul>' + itens.join('') + '</ul>' + (cfg.estimativa ? '<p>Estimativa vista no site: ' + esc(cfg.estimativa) + '</p>' : '')
-    + (cfg.cupom ? '<p>Cupom ' + esc(cfg.cupom) + ' guardado: o desconto entra no pagamento, depois da aprovação da CMK.</p>' : '');
+    + (cfg.cupom ? '<p data-cupom-pendente>Cupom ' + esc(cfg.cupom) + ' guardado: o desconto entra no pagamento, depois da aprovação da CMK.</p>' : '');
+}
+// Resumo da solução que veio do site: completa a linha do cupom com o valor com desconto
+async function completarCupomPendente(alvo, cfg) {
+  const linha = alvo && cfg && cfg.cupom ? alvo.querySelector('[data-cupom-pendente]') : null;
+  if (!linha) return;
+  const regra = await regraCupomSite(cfg.cupom);
+  if (regra === false) { linha.textContent = 'O cupom ' + cfg.cupom + ' não está mais disponível. Se tiver outro, use na etapa de pagamento.'; return; }
+  const m = String(cfg.estimativa || '').match(/R\$\s*([\d.]+(?:,\d{1,2})?)/);
+  const base = m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : null;
+  const calc = descontoCupom(regra, base);
+  if (!calc) return;
+  const aPartir = /a partir/i.test(cfg.estimativa);
+  linha.innerHTML = '<strong>Cupom ' + esc(cfg.cupom) + ' (' + pctCupom(calc.percentual) + '):</strong> ' + (aPartir ? 'a partir de ' : '') + esc(brl(calc.total))
+    + ' (− ' + esc(brl(calc.desconto)) + '). O desconto entra no pagamento, sobre o valor aprovado pela CMK.';
 }
 
 // Depois do login: continuar a solução do site ou ir para o início

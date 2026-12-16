@@ -82,6 +82,9 @@
   }
 
   let todas = [];
+  const regrasCupom = {};
+  let cobrancaPorSolicitacao = {};
+  const cupomDe = (s) => textoCupomSolicitacao(s, regrasCupom[s.cupom_codigo], cobrancaPorSolicitacao[s.id]);
   const params = new URLSearchParams(window.location.search);
   let filtro = ['em_validacao', 'aguardando_pagamento', 'paga', 'cancelada'].includes(params.get('filtro')) ? params.get('filtro') : 'todas';
   // "Em análise" agrupa tudo antes da aprovação da CMK
@@ -112,6 +115,15 @@
     if (idsProjeto.length) {
       const pr = await db.from('projetos').select('id,status_projeto').in('id', idsProjeto);
       projetosPorId = Object.fromEntries((pr.data || []).map((x) => [x.id, x]));
+    }
+    // cupom do site: a regra (para mostrar o valor com desconto) e as cobranças em aberto
+    const comCupom = todas.filter((x) => x.cupom_codigo && !['paga', 'cancelada'].includes(x.status));
+    if (comCupom.length) {
+      const [cobrancas] = await Promise.all([
+        db.from('pagamentos').select('solicitacao_id,valor,desconto_valor,cupom_codigo').eq('status', 'pendente').in('solicitacao_id', comCupom.map((x) => x.id)),
+        ...comCupom.map((x) => regraCupomSite(x.cupom_codigo).then((r) => { regrasCupom[x.cupom_codigo] = r; }))
+      ]);
+      cobrancaPorSolicitacao = Object.fromEntries(((cobrancas && cobrancas.data) || []).map((p) => [p.solicitacao_id, p]));
     }
     renderLista();
     const aberta = painel.open && painel.dataset.sol && todas.find((x) => x.id === painel.dataset.sol);
@@ -159,7 +171,7 @@
         <p class="sol-meta">${icone('prazo')} ${fmtData(s.created_at)} · ${s.estruturado ? 'Preço fechado' : 'Sob medida'} · ${nomes.length} ${nomes.length === 1 ? 'item' : 'itens'}</p>
         <p class="sol-itens">${esc(nomes.slice(0, 3).join(', '))}${nomes.length > 3 ? ` <small>+${nomes.length - 3}</small>` : ''}</p>
         <footer>
-          <p class="sol-valor"><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong></p>
+          <p class="sol-valor"><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong>${cupomDe(s) ? `<small class="sol-cupom">${icone('ok')} ${esc(cupomDe(s))}</small>` : ''}</p>
           <p class="pagina-acoes">
             ${s.status === 'aguardando_pagamento' ? `<button type="button" data-pagar="${esc(s.id)}">${icone('pagamentos')} Pagar</button>` : ''}
             <button type="button" data-abrir="${esc(s.id)}" aria-haspopup="dialog">Ver detalhes ${icone('avancar')}</button>
@@ -260,7 +272,7 @@
       </section>
       <section class="resumo-investimento" aria-label="Investimento">
         <p><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong></p>
-        ${s.cupom_codigo && s.status !== 'paga' && s.status !== 'cancelada' ? `<p class="nota">${icone('ok')} Cupom ${esc(s.cupom_codigo)} do site: o desconto entra na etapa de pagamento.</p>` : ''}
+        ${cupomDe(s) ? `<p class="sol-cupom">${icone('ok')} <strong>${esc(cupomDe(s))}</strong><br><small>O desconto entra no pagamento, sobre o valor aprovado pela CMK.</small></p>` : ''}
       </section>
       ${blocoSituacao(s)}
       ${blocoPersonalizacao(s)}
