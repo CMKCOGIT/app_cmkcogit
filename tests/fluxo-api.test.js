@@ -21,8 +21,9 @@ let banco, mp, seq;
 beforeEach(() => {
   const perfis = Object.values(USUARIOS).map((u) => ({ id: u.id, cadastro_concluido_em: '2026-01-01T00:00:00Z', documento: '52998224725' }));
   const cupons = [
-    { id: uuid(), codigo: 'EJNPODJOVENS', percentual: 10, ativo: true },
-    { id: uuid(), codigo: 'AQUIRP', percentual: 10, ativo: true },
+    // parcerias (sql/38): 10% abaixo de R$ 1.000 e 20% a partir de R$ 1.000
+    { id: uuid(), codigo: 'EJNPODJOVENS', percentual: 10, valor_faixa: 1000, percentual_faixa: 20, ativo: true },
+    { id: uuid(), codigo: 'AQUIRP', percentual: 10, valor_faixa: 1000, percentual_faixa: 20, ativo: true },
     { id: uuid(), codigo: 'ANTIGO20', percentual: 20, ativo: false }
   ];
   banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons };
@@ -690,12 +691,54 @@ test('cupom desativado ou excluído pelo admin: sai da cobrança em aberto antes
   assert.match(r3.json.aviso, /não está mais disponível/);
 });
 
-test('cupom: a equipe muda o valor aprovado depois do cupom aplicado → desconto recalculado sobre o novo valor', async () => {
+test('cupom: a equipe muda o valor aprovado depois do cupom aplicado → desconto e faixa recalculados sobre o novo valor', async () => {
   const id = await solicitacaoAprovada('cupomnovovalorref123');
-  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  const a = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  assert.deepEqual([a.json.cupom.percentual, a.json.valor_final], [10, 540]); // R$ 600: abaixo de R$ 1.000
   banco.solicitacoes.find((s) => s.id === id).valor_final = 1490;
   const r = await checkout({ solicitacao_id: id, acao: 'resumo' });
-  assert.deepEqual([r.json.valor_original, r.json.desconto, r.json.valor_final], [1490, 149, 1341]);
+  // R$ 1.490: a partir de R$ 1.000 → 20%
+  assert.deepEqual([r.json.valor_original, r.json.cupom.percentual, r.json.desconto, r.json.valor_final], [1490, 20, 298, 1192]);
+  banco.solicitacoes.find((s) => s.id === id).valor_final = 900;
+  const r2 = await checkout({ solicitacao_id: id, acao: 'resumo' });
+  assert.deepEqual([r2.json.cupom.percentual, r2.json.desconto, r2.json.valor_final], [10, 90, 810]);
+  const c = await checkout({ solicitacao_id: id });
+  assert.equal(c.status, 200);
+  assert.equal(mp.prefs.at(-1).items[0].unit_price, 810);
+});
+
+test('cupom por faixa: a plataforma identifica o valor do serviço (10% abaixo de R$ 1.000, 20% a partir de R$ 1.000)', async () => {
+  const casos = [[999.99, 10, 100, 899.99], [1000, 20, 200, 800], [1080, 20, 216, 864], [1490, 20, 298, 1192], [600, 10, 60, 540]];
+  for (const [i, [valor, pct, desconto, final]] of casos.entries()) {
+    const id = await solicitacaoAprovada('cupomfaixaref000000' + i);
+    banco.solicitacoes.find((s) => s.id === id).valor_final = valor;
+    const r = await checkout({ solicitacao_id: id, acao: 'resumo' });
+    assert.deepEqual(r.json.regra_cupom, { percentual: 10, valor_faixa: 1000, percentual_faixa: 20 });
+    const a = await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: i % 2 ? 'EJNPODJOVENS' : 'AQUIRP' });
+    assert.equal(a.status, 200, 'R$ ' + valor);
+    assert.deepEqual([a.json.cupom.percentual, a.json.desconto, a.json.valor_final], [pct, desconto, final], 'R$ ' + valor);
+    const pag = banco.pagamentos.find((p) => p.solicitacao_id === id);
+    assert.deepEqual([pag.cupom_percentual, pag.valor_original, pag.desconto_valor, pag.valor], [pct, valor, desconto, final]);
+    const c = await checkout({ solicitacao_id: id });
+    assert.equal(mp.prefs.at(-1).items[0].unit_price, final, 'Mercado Pago R$ ' + valor);
+    assert.equal(c.status, 200);
+  }
+});
+
+test('cupom por faixa: o admin muda a faixa ou a % → as cobranças em aberto são recalculadas antes do Mercado Pago', async () => {
+  const id = await solicitacaoAprovada('cupomfaixaadminref12');
+  banco.solicitacoes.find((s) => s.id === id).valor_final = 1490;
+  await checkout({ solicitacao_id: id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  Object.assign(banco.cupons.find((c) => c.codigo === 'AQUIRP'), { valor_faixa: 2000 }); // 1.490 volta para os 10%
+  const c = await checkout({ solicitacao_id: id });
+  assert.equal(c.status, 409);
+  assert.equal(c.json.codigo, 'cupom_alterado');
+  assert.deepEqual([c.json.cupom.percentual, c.json.valor_final], [10, 1341]);
+  Object.assign(banco.cupons.find((c) => c.codigo === 'AQUIRP'), { valor_faixa: null, percentual_faixa: null, percentual: 15 });
+  const r = await checkout({ solicitacao_id: id, acao: 'resumo' });
+  assert.deepEqual([r.json.cupom.percentual, r.json.valor_final], [15, 1266.5]);
+  // as regras dos cupons ativos ficaram diferentes: a tela não mostra uma regra única
+  assert.equal(r.json.regra_cupom, null);
 });
 
 test('cupom: renovação de plano não aceita cupom; cobrança paga não muda; outro cliente não mexe', async () => {

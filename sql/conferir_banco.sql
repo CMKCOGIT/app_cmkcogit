@@ -121,7 +121,11 @@ with item(arquivo, o_que, nome) as (values
   ('36_cupons', 'política', 'cupons_admin'),
   ('36_cupons', 'coluna', 'pagamentos.cupom_codigo'),
   ('36_cupons', 'coluna', 'pagamentos.desconto_valor'),
-  ('36_cupons', 'restrição', 'pagamentos_cupom_check')
+  ('36_cupons', 'restrição', 'pagamentos_cupom_check'),
+  -- 38 desconto por faixa de valor
+  ('38_cupons_faixa_valor', 'coluna', 'cupons.valor_faixa'),
+  ('38_cupons_faixa_valor', 'coluna', 'cupons.percentual_faixa'),
+  ('38_cupons_faixa_valor', 'restrição', 'cupons_faixa_check')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,
@@ -167,7 +171,9 @@ dados as (
       ('36_cupons', 'dados', 'cupons EJNPODJOVENS e AQUIRP cadastrados', 'public.cupons',
        'select (select count(*) from public.cupons where codigo in (''EJNPODJOVENS'', ''AQUIRP'')) = 2 as ok'),
       ('37_codigos_cupons', 'dados', 'cupons antigos AQRP10 e PODEJOVENS10 não existem mais', 'public.cupons',
-       'select not exists (select 1 from public.cupons where codigo in (''AQRP10'', ''PODEJOVENS10'')) as ok')
+       'select not exists (select 1 from public.cupons where codigo in (''AQRP10'', ''PODEJOVENS10'')) as ok'),
+      ('38_cupons_faixa_valor', 'dados', 'AQUIRP e EJNPODJOVENS: 10% abaixo de R$ 1.000 e 20% a partir de R$ 1.000', 'public.cupons',
+       'select (select count(*) from public.cupons where codigo in (''AQUIRP'', ''EJNPODJOVENS'') and percentual = 10 and valor_faixa = 1000 and percentual_faixa = 20) = 2 as ok')
     ) as d(arquivo, o_que, nome, tabela, consulta)
 ),
 tudo as (

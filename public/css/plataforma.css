@@ -3640,11 +3640,16 @@ dl.etapa-pag-valores > div[data-total] dd { font-family: var(--font-heading); fo
 
 /* ---- Admin · Pagamentos: cupons de desconto ---- */
 .secao-cupons { margin-top: var(--space-6, 2rem); }
-.form-cupom { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(110px, 140px) minmax(180px, 2fr) auto; align-items: end; gap: var(--space-3); margin: var(--space-3) 0 var(--space-4); }
+.form-cupom { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; gap: var(--space-3); margin: var(--space-3) 0 var(--space-4); }
+.form-cupom .form-cupom-botoes { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.form-cupom .form-cupom-botoes [hidden] { display: none; }
+.form-cupom[data-editando] { padding: var(--space-3); border: 1px solid var(--purple); border-radius: 2px; background: var(--lilac-bg); }
 .form-cupom .campo { display: grid; gap: 4px; margin: 0; }
 .form-cupom label { font-size: var(--text-xs); color: var(--text-secondary); }
 .form-cupom input { width: 100%; min-height: 44px; }
 .form-cupom #cupom-codigo { text-transform: uppercase; }
 .form-cupom button { min-height: 44px; }
-@media (max-width: 767.98px) { .form-cupom { grid-template-columns: 1fr 1fr; } .form-cupom .campo:nth-child(3), .form-cupom button { grid-column: 1 / -1; } }
+@media (max-width: 767.98px) { .form-cupom { grid-template-columns: 1fr 1fr; } .form-cupom .campo:nth-child(5), .form-cupom .form-cupom-botoes { grid-column: 1 / -1; } }
 .tabela-cupons .codigo-cupom { font-family: var(--font-heading); font-weight: var(--fw-semibold); letter-spacing: 0.04em; }
+.confirmacao .gaveta-corpo p.etapa-pag-regra { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--purple); border-radius: 0 2px 2px 0; background: var(--lilac-bg); color: var(--ink); font-size: var(--text-sm); line-height: 1.5; }
+.confirmacao .gaveta-corpo p.etapa-pag-regra[hidden] { display: none; }
