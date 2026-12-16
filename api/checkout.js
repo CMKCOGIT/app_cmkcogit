@@ -5,7 +5,8 @@
 //   'resumo'        etapa de pagamento: valor original, cupom, desconto e valor final
 //   'aplicar_cupom' { codigo }: valida o cupom no banco e grava o desconto na cobrança
 //   'remover_cupom' tira o cupom da cobrança (volta ao valor original)
-// Solicitação que veio do site com cupom (sql/40): o cupom é aplicado sozinho quando a cobrança é criada.
+// Solicitação que veio do site com cupom (sql/40): o cupom é aplicado sozinho na cobrança (na criação e,
+// enquanto ela estiver sem cupom, a cada abertura), até o cliente remover (sql/41).
 // O VALOR SEMPRE vem do banco, nunca do navegador. Cupons: lib/cupons.js (sql/36).
 // (As ações de cupom ficam aqui porque o plano Hobby da Vercel aceita só 12 arquivos em api/.)
 import { criarDb } from '../lib/supabase.js';
@@ -84,7 +85,12 @@ export default async function handler(req, res) {
       return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom ' + pag.cupom_codigo + ' aplicado com sucesso!' });
     }
     if (acao === 'remover_cupom') {
+      const removido = pag.cupom_id;
       pag = await removerCupom(db, pag);
+      // o cliente tirou o cupom que veio do site: ele não volta sozinho (sql/41)
+      if (sol && sol.cupom_codigo && !sol.cupom_removido_em && removido && removido === sol.cupom_id) {
+        await db.atualizar('solicitacoes', { id: 'eq.' + sol.id }, { cupom_removido_em: new Date().toISOString() });
+      }
       return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom removido.' });
     }
     // o cupom aplicado ainda vale? (o admin pode ter desativado, excluído ou mudado o %)
@@ -162,15 +168,19 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
   let pag = await db.um('pagamentos', filtro);
 
   if (pag) {
+    let saiu = null;
     if (baseDaCobranca(pag) !== Number(s.valor_final)) {
       // admin mudou o valor: atualiza (recalculando o cupom, se houver) e descarta o link antigo
       const cupomAntes = pag.cupom_codigo;
       pag = await trocarBase(db, pag, s.valor_final);
       if (cupomAntes && pag && !pag.cupom_codigo) {
-        return { pag, aviso: `O cupom ${cupomAntes} não se aplica ao novo valor: com o desconto, ficaria abaixo do mínimo de R$ 1,00 para pagamento.`, tipo: 'erro' };
+        saiu = { pag, aviso: `O cupom ${cupomAntes} não se aplica ao novo valor: com o desconto, ficaria abaixo do mínimo de R$ 1,00 para pagamento.`, tipo: 'erro' };
       }
     }
-    return { pag, aviso: null };
+    // cobrança sem cupom e a solicitação veio do site com cupom (que o cliente não removeu):
+    // tenta de novo (ex.: não cabia em R$ 1,00 e a CMK mudou para R$ 2,00)
+    const doSite = await aplicarCupomDoSite(db, pag, s);
+    return doSite.aviso ? doSite : saiu || { pag, aviso: null };
   }
 
   const titulo = (s.resumo && s.resumo.itens && s.resumo.itens[0] && s.resumo.itens[0].nome) || 'Projeto';

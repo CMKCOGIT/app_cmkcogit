@@ -134,7 +134,8 @@ with item(arquivo, o_que, nome) as (values
   ('40_cupom_do_site', 'coluna', 'solicitacoes.cupom_id'),
   ('40_cupom_do_site', 'coluna', 'solicitacoes.cupom_codigo'),
   ('40_cupom_do_site', 'restrição', 'solicitacoes_cupom_codigo_check'),
-  ('40_cupom_do_site', 'gatilho', 'trg_cupom_renomeado_solicitacoes')
+  ('40_cupom_do_site', 'gatilho', 'trg_cupom_renomeado_solicitacoes'),
+  ('41_cupom_do_site_removido', 'coluna', 'solicitacoes.cupom_removido_em')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,

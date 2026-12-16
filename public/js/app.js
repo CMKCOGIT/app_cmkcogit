@@ -359,12 +359,11 @@ const CUPOM_VALOR_MINIMO = 1;
 const textoCupomAbaixoDoMinimo = (codigo) => `O cupom ${codigo} não se aplica a este valor: com o desconto, ficaria abaixo do mínimo de R$ 1,00 para pagamento.`;
 // Texto do cupom de uma solicitação (lista e detalhes).
 // cobranca: a cobrança em aberto da solicitação, se já existir (aí vale o que está nela).
+// O cupom do site entra sozinho na cobrança até o cliente removê-lo no pagamento (sql/41).
 function textoCupomSolicitacao(s, regra, cobranca) {
-  if (!s.cupom_codigo || s.status === 'paga' || s.status === 'cancelada') return '';
-  if (cobranca) {
-    return cobranca.cupom_codigo
-      ? `Com o cupom ${cobranca.cupom_codigo}: ${brl(cobranca.valor)} (− ${brl(cobranca.desconto_valor)})`
-      : '';
+  if (!s.cupom_codigo || s.cupom_removido_em || s.status === 'paga' || s.status === 'cancelada') return '';
+  if (cobranca && cobranca.cupom_codigo) {
+    return `Com o cupom ${cobranca.cupom_codigo}: ${brl(cobranca.valor)} (− ${brl(cobranca.desconto_valor)})`;
   }
   if (regra === false) return `O cupom ${s.cupom_codigo} usado no site não está mais disponível.`;
   const exato = s.valor_final != null;
