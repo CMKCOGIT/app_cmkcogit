@@ -125,7 +125,11 @@ with item(arquivo, o_que, nome) as (values
   -- 38 desconto por faixa de valor
   ('38_cupons_faixa_valor', 'coluna', 'cupons.valor_faixa'),
   ('38_cupons_faixa_valor', 'coluna', 'cupons.percentual_faixa'),
-  ('38_cupons_faixa_valor', 'restrição', 'cupons_faixa_check')
+  ('38_cupons_faixa_valor', 'restrição', 'cupons_faixa_check'),
+  -- 39 aviso de acesso de cliente
+  ('39_acessos_clientes', 'tabela', 'acessos_clientes'),
+  ('39_acessos_clientes', 'política', 'acessos_clientes_admin_leitura'),
+  ('39_acessos_clientes', 'função', 'registrar_acesso_cliente')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,

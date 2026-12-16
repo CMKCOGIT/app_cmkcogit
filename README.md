@@ -186,6 +186,10 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    Depois rode `38_cupons_faixa_valor.sql`: os dois cupons passam a dar **10% em serviços abaixo de R$ 1.000,00** e
    **20% em serviços a partir de R$ 1.000,00** (colunas `valor_faixa` e `percentual_faixa` em `cupons`).
 
+20. Rode `39_acessos_clientes.sql` para o **aviso de acesso** (veja "Aviso de acesso de cliente" mais abaixo): cria a
+   tabela `acessos_clientes` e a função `registrar_acesso_cliente`. Sem ele a plataforma funciona normalmente, só não
+   avisa. O e-mail usa o mesmo Resend das renovações (`RESEND_API_KEY` e `EMAIL_FROM` na Vercel).
+
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
 
@@ -375,6 +379,30 @@ duplicidade, cobrança cancelada ou solicitação não aprovada (nesses casos na
 últimos 30 dias e aplica as aprovadas (Pix ou boleto pagos sem webhook nem "Já paguei").
 
 A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histórico, comprovante nem aviso, é removida pelo 33.
+
+### Avisos por e-mail para a equipe: acesso de cliente (sql/39) e pagamento confirmado
+
+- Quando um **cliente** abre a plataforma, a CMK recebe um e-mail em **contato@cmkcogit.com.br** com a identidade
+  visual (topo grafite com a logo, azul da marca). Ele traz:
+  - nome, e-mail e telefone (com link para o WhatsApp), data e hora (horário de Brasília);
+  - por qual página entrou, o dispositivo e o acesso anterior;
+  - a situação do cliente: solicitações em análise, aprovadas aguardando pagamento, pagas, projetos ativos e valor em aberto;
+  - os botões "Ver no painel" e "Chamar no WhatsApp". **Responder** o e-mail escreve direto para o cliente (`reply_to`).
+- **Um e-mail por acesso:** a aba manda um sinal ao abrir uma página protegida (no máximo a cada 10 minutos). O banco
+  junta os sinais de uma mesma visita, e só depois de **30 minutos sem sinal** a próxima abertura conta como acesso novo.
+  Duas abas ao mesmo tempo não geram dois e-mails. Administradores não geram aviso.
+- Cada acesso fica em `acessos_clientes` com `email_status`: `enviado`, `sem_configuracao` (falta o Resend na Vercel)
+  ou `erro`. Só admin lê (RLS); só o servidor grava. O destinatário é fixo em `lib/acessos.js` (`EMAIL_AVISO_ACESSO`).
+- Falha no e-mail nunca aparece para o cliente.
+- **Pagamento confirmado:** quando o pagamento de um cliente é confirmado, sai outro e-mail para o mesmo endereço, com a
+  mesma identidade visual (`lib/aviso-pagamento.js`, layout em `lib/email-equipe.js`). Ele traz:
+  - o valor pago em destaque e a forma de pagamento;
+  - a cobrança e o tipo (solicitação, funcionalidade ou renovação);
+  - o valor original e o cupom com o desconto, quando houver;
+  - o nº no Mercado Pago, o projeto criado, os dados do cliente e por onde a confirmação chegou.
+  - Sai **uma vez por cobrança**: só quando `aplicar_pagamento_mp` devolve `pago`, venha a confirmação do webhook, da volta
+    do checkout, do "Já paguei" ou da conferência diária. As repetições (`ja_processado`) não mandam de novo.
+  - Falha no envio não atrapalha a confirmação. Não precisa de SQL novo.
 
 ### Cupons de desconto (sql/36)
 
