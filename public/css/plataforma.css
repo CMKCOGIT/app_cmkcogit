@@ -3651,5 +3651,13 @@ dl.etapa-pag-valores > div[data-total] dd { font-family: var(--font-heading); fo
 .form-cupom button { min-height: 44px; }
 @media (max-width: 767.98px) { .form-cupom { grid-template-columns: 1fr 1fr; } .form-cupom .campo:nth-child(5), .form-cupom .form-cupom-botoes { grid-column: 1 / -1; } }
 .tabela-cupons .codigo-cupom { font-family: var(--font-heading); font-weight: var(--fw-semibold); letter-spacing: 0.04em; }
+/* nome do cupom na lista: clicável para renomear (com confirmação) */
+.tabela-cupons button.codigo-cupom { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 4px; margin-left: -4px; border: 0; border-radius: 2px; background: none; color: var(--ink); font-size: inherit; cursor: pointer; }
+.tabela-cupons button.codigo-cupom svg { width: 14px; height: 14px; opacity: 0.55; }
+.tabela-cupons button.codigo-cupom:hover { background: var(--lilac-bg); }
+.tabela-cupons button.codigo-cupom:hover svg, .tabela-cupons button.codigo-cupom:focus-visible svg { opacity: 1; }
+.form-cupom #cupom-codigo[readonly] { cursor: pointer; background: var(--surface, #fff); }
+.form-cupom .dica-campo { font-size: inherit; color: var(--purple); }
+.form-cupom .dica-campo[hidden] { display: none; }
 .confirmacao .gaveta-corpo p.etapa-pag-regra { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--purple); border-radius: 0 2px 2px 0; background: var(--lilac-bg); color: var(--ink); font-size: var(--text-sm); line-height: 1.5; }
 .confirmacao .gaveta-corpo p.etapa-pag-regra[hidden] { display: none; }

@@ -212,9 +212,16 @@
   const btnSalvarCupom = document.getElementById('btn-salvar-cupom');
   const btnCancelarEdicao = document.getElementById('btn-cancelar-edicao');
   let cupons = [];
+  const TEXTO_CODIGO_INVALIDO = 'Código do cupom: de 3 a 40 caracteres, só letras, números, - e _ (sem espaços nem acentos).';
+  const dicaCodigo = document.getElementById('cupom-codigo-dica');
   let editando = null; // cupom em edição (o formulário de cadastro vira edição)
+  let codigoLiberado = false; // o admin confirmou no modal que quer mudar o nome
+  let perguntandoNome = false;
   formCupom.addEventListener('submit', salvarCupom);
   btnCancelarEdicao.addEventListener('click', () => sairDaEdicao());
+  // Na edição, o nome só fica editável depois de confirmar no modal (clique ou foco no campo)
+  campoCodigo.addEventListener('focus', pedirTrocaDeNome);
+  campoCodigo.addEventListener('click', pedirTrocaDeNome);
 
   async function carregarCupons() {
     const { data, error } = await db.from('cupons').select('*').order('created_at', { ascending: true });
@@ -238,22 +245,22 @@
       tabelaCupons.innerHTML = '<tr><td colspan="5"><p class="widget-vazio">Nenhum cupom cadastrado.</p></td></tr>';
       return;
     }
-    // usos: cobranças pagas com o código (o código fica gravado na cobrança)
+    // usos: cobranças pagas com o cupom (pelo id: renomear não zera a contagem)
     const usos = {};
-    pagamentos.filter((p) => p.status === 'pago' && p.cupom_codigo).forEach((p) => {
-      const u = usos[p.cupom_codigo] || (usos[p.cupom_codigo] = { n: 0, desconto: 0 });
+    pagamentos.filter((p) => p.status === 'pago' && p.cupom_id).forEach((p) => {
+      const u = usos[p.cupom_id] || (usos[p.cupom_id] = { n: 0, desconto: 0 });
       u.n += 1;
       u.desconto += Number(p.desconto_valor || 0);
     });
     tabelaCupons.innerHTML = cupons.map((c) => {
-      const u = usos[c.codigo];
+      const u = usos[c.id];
       return `<tr>
-        <td data-rotulo="Cupom"><span class="codigo-cupom">${esc(c.codigo)}</span>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>Cadastrado em ${fmtData(c.created_at)}</small></td>
+        <td data-rotulo="Cupom"><button type="button" class="codigo-cupom" data-cupom-acao="renomear" data-cupom="${esc(c.id)}" title="Alterar o nome do cupom" aria-label="Alterar o nome do cupom ${esc(c.codigo)}">${esc(c.codigo)} ${icone('editar')}</button>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>Cadastrado em ${fmtData(c.created_at)}</small></td>
         <td data-rotulo="Desconto" class="num">${textoDesconto(c)}</td>
         <td data-rotulo="Status"><span data-etiqueta="${c.ativo ? 'ok' : 'neutro'}">${c.ativo ? 'Ativo' : 'Inativo'}</span></td>
         <td data-rotulo="Usos pagos" class="num">${u ? u.n + '<small>− ' + brl(u.desconto) + ' em descontos</small>' : '0'}</td>
         <td data-rotulo="Ações" class="acoes">
-          <button type="button" data-cupom-acao="editar" data-cupom="${esc(c.id)}">${icone('editar')} Editar desconto</button>
+          <button type="button" data-cupom-acao="editar" data-cupom="${esc(c.id)}">${icone('editar')} Editar cupom</button>
           <button type="button" data-cupom-acao="${c.ativo ? 'desativar' : 'ativar'}" data-cupom="${esc(c.id)}">${c.ativo ? 'Desativar' : 'Ativar'}</button>
           <button type="button" class="botao-icone" data-cancelar data-cupom-acao="excluir" data-cupom="${esc(c.id)}" aria-label="Excluir o cupom ${esc(c.codigo)}" title="Excluir">${icone('remover')}</button>
         </td>
@@ -292,17 +299,32 @@
     const campos = lerFormulario();
     if (!campos) return;
     if (editando) {
+      const antigo = editando.codigo;
+      const novoCodigo = codigoLiberado ? normalizarCodigoCupom(campoCodigo.value) : antigo;
+      if (novoCodigo !== antigo) {
+        if (!codigoValido(novoCodigo)) { mostrarErro(TEXTO_CODIGO_INVALIDO); campoCodigo.focus(); return; }
+        if (cupons.some((c) => c.codigo === novoCodigo && c.id !== editando.id)) { mostrarErro('Já existe um cupom com o código ' + novoCodigo + '.'); campoCodigo.focus(); return; }
+        campos.codigo = novoCodigo;
+      }
       ocupado(btnSalvarCupom, true, 'Salvando...');
       const { error } = await db.from('cupons').update(campos).eq('id', editando.id);
       ocupado(btnSalvarCupom, false);
-      if (error) { mostrarErro(/valor_faixa|percentual_faixa/.test(error.message) ? 'Falta atualizar o banco: rode o sql/38_cupons_faixa_valor.sql.' : 'Não foi possível salvar: ' + error.message); return; }
-      toast('Cupom ' + editando.codigo + ' atualizado. Vale para as próximas aplicações e para as cobranças em aberto.');
+      if (error) {
+        mostrarErro(error.code === '23505' ? 'Já existe um cupom com o código ' + novoCodigo + '.'
+          : /cupons_codigo_check/.test(error.message) ? TEXTO_CODIGO_INVALIDO
+          : /valor_faixa|percentual_faixa/.test(error.message) ? 'Falta atualizar o banco: rode o sql/38_cupons_faixa_valor.sql.'
+          : 'Não foi possível salvar: ' + error.message);
+        return;
+      }
+      toast(novoCodigo !== antigo
+        ? `Cupom renomeado: ${antigo} → ${novoCodigo}. A partir de agora só ${novoCodigo} vale; ${antigo} não é mais aceito.`
+        : 'Cupom ' + antigo + ' atualizado. Vale para as próximas aplicações e para as cobranças em aberto.');
       sairDaEdicao();
       carregarCupons();
       return;
     }
-    const codigo = campoCodigo.value.replace(/\s+/g, '').toUpperCase();
-    if (!/^[A-Z0-9_-]{3,40}$/.test(codigo)) { mostrarErro('Código do cupom: de 3 a 40 caracteres, só letras, números, - e _ (sem espaços nem acentos).'); return; }
+    const codigo = normalizarCodigoCupom(campoCodigo.value);
+    if (!codigoValido(codigo)) { mostrarErro(TEXTO_CODIGO_INVALIDO); return; }
     if (cupons.some((c) => c.codigo === codigo)) { mostrarErro('Já existe um cupom com o código ' + codigo + '.'); return; }
     ocupado(btnSalvarCupom, true, 'Salvando...');
     const { error } = await db.from('cupons').insert({ codigo, ...campos, ativo: true, criado_por: perfil.id });
@@ -318,10 +340,12 @@
     carregarCupons();
   }
 
-  function entrarNaEdicao(c) {
+  function entrarNaEdicao(c, focar = true) {
     editando = c;
+    codigoLiberado = false;
     campoCodigo.value = c.codigo;
-    campoCodigo.disabled = true; // o código não muda: para outro código, cadastre um cupom novo
+    campoCodigo.readOnly = true; // para mudar o nome, clica no campo e confirma no modal
+    dicaCodigo.hidden = false;
     campoPct.value = Number(c.percentual);
     campoFaixa.value = c.valor_faixa == null ? '' : Number(c.valor_faixa);
     campoPctFaixa.value = c.percentual_faixa == null ? '' : Number(c.percentual_faixa);
@@ -330,13 +354,37 @@
     btnSalvarCupom.textContent = 'Salvar ' + c.codigo;
     btnCancelarEdicao.hidden = false;
     formCupom.scrollIntoView({ block: 'center', behavior: MOVIMENTO_REDUZIDO ? 'auto' : 'smooth' });
-    campoPct.focus();
+    if (focar) campoPct.focus({ preventScroll: true });
+  }
+
+  // Clique no nome do cupom (no formulário de edição ou na lista): confirma antes de liberar a troca
+  async function pedirTrocaDeNome() {
+    if (!editando || codigoLiberado || perguntandoNome) return;
+    perguntandoNome = true;
+    const c = editando;
+    const ok = await confirmarModal({
+      titulo: 'Alterar o nome do cupom ' + c.codigo + '?',
+      texto: `Depois de salvar, só o novo nome vale: quem digitar ${c.codigo} vai ver "cupom inválido". `
+        + 'O desconto e a faixa continuam os mesmos. Cobranças em aberto com este cupom passam a mostrar o novo nome; '
+        + 'cobranças já pagas continuam com o nome usado na época. Avise os parceiros que divulgam o cupom.',
+      confirmar: 'Alterar o nome', cancelar: 'Manter ' + c.codigo, icone: 'editar'
+    });
+    perguntandoNome = false;
+    if (editando !== c) return;
+    if (!ok) { campoPct.focus({ preventScroll: true }); return; }
+    codigoLiberado = true;
+    campoCodigo.readOnly = false;
+    dicaCodigo.hidden = true;
+    campoCodigo.focus({ preventScroll: true });
+    campoCodigo.select();
   }
 
   function sairDaEdicao() {
     editando = null;
+    codigoLiberado = false;
     formCupom.reset();
-    campoCodigo.disabled = false;
+    campoCodigo.readOnly = false;
+    dicaCodigo.hidden = true;
     delete formCupom.dataset.editando;
     btnSalvarCupom.innerHTML = `${icone('adicionar')} Cadastrar cupom`;
     btnCancelarEdicao.hidden = true;
@@ -348,6 +396,11 @@
     const acao = btn.dataset.cupomAcao;
     mostrarErro('');
     if (acao === 'editar') { entrarNaEdicao(c); return; }
+    if (acao === 'renomear') {
+      if (!editando || editando.id !== c.id) entrarNaEdicao(c, false);
+      await pedirTrocaDeNome();
+      return;
+    }
     let campos = null;
     if (acao === 'ativar' || acao === 'desativar') {
       if (acao === 'desativar' && !(await confirmarModal({
@@ -372,6 +425,9 @@
     toast(acao === 'excluir' ? 'Cupom ' + c.codigo + ' excluído.' : 'Cupom ' + c.codigo + (campos.ativo ? ' ativado.' : ' desativado.'));
     carregarCupons();
   }
+
+  function normalizarCodigoCupom(v) { return String(v || '').replace(/\s+/g, '').toUpperCase(); }
+  function codigoValido(codigo) { return /^[A-Z0-9_-]{3,40}$/.test(codigo); }
 
   // ---------------- avisos do Mercado Pago ----------------
   function renderEventos() {
