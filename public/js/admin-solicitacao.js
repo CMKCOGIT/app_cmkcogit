@@ -114,6 +114,7 @@
           <div><dt>Status</dt><dd>${etiquetaStatus('solicitacao', s.status)}</dd></div>
           <div><dt>Valor de referência</dt><dd>${brl(s.valor_calculado)}</dd></div>
           <div><dt>Valor aprovado</dt><dd>${s.valor_final != null ? brl(s.valor_final) : '—'}</dd></div>
+          ${s.cupom_codigo ? `<div><dt>Cupom do site</dt><dd>${esc(s.cupom_codigo)}${s.cupom_id ? ' · entra no pagamento' : ' · excluído'}</dd></div>` : ''}
         </dl>
         <p><strong>Itens:</strong> ${itens.map((i) => esc(i.nome + (i.variante_nome ? ' (' + i.variante_nome + ')' : ''))).join(', ') || '—'}</p>
         ${s.notas ? `<details><summary>Contexto informado pelo cliente</summary><p class="texto-livre">${esc(s.notas)}</p></details>` : ''}

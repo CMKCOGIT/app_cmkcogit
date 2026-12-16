@@ -5,6 +5,7 @@
 //   'resumo'        etapa de pagamento: valor original, cupom, desconto e valor final
 //   'aplicar_cupom' { codigo }: valida o cupom no banco e grava o desconto na cobrança
 //   'remover_cupom' tira o cupom da cobrança (volta ao valor original)
+// Solicitação que veio do site com cupom (sql/40): o cupom é aplicado sozinho quando a cobrança é criada.
 // O VALOR SEMPRE vem do banco, nunca do navegador. Cupons: lib/cupons.js (sql/36).
 // (As ações de cupom ficam aqui porque o plano Hobby da Vercel aceita só 12 arquivos em api/.)
 import { criarDb } from '../lib/supabase.js';
@@ -12,7 +13,7 @@ import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarE
 import { criarPreferencia, linkDaPreferencia } from '../lib/mercadopago.js';
 import { texto } from '../lib/selecao.js';
 import { blackVencida } from '../lib/black-config.js';
-import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca, regraDosCupons } from '../lib/cupons.js';
+import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca, regraDosCupons, aplicarCupomDoSite } from '../lib/cupons.js';
 
 const ACOES = ['pagar', 'resumo', 'aplicar_cupom', 'remover_cupom'];
 
@@ -47,6 +48,7 @@ export default async function handler(req, res) {
   try {
     let pag = null;
     let sol = null;
+    let doSite = { aviso: null };
 
     if (typeof corpo.solicitacao_id === 'string' && UUID.test(corpo.solicitacao_id)) {
       const s = await db.um('solicitacoes', { select: '*', id: 'eq.' + corpo.solicitacao_id, cliente_id: 'eq.' + usuario.id });
@@ -56,7 +58,8 @@ export default async function handler(req, res) {
       }
       if (blackVencida(s)) return erro(res, 409, PRAZO_BLACK);
       sol = s;
-      pag = await cobrancaDaSolicitacao(db, s, usuario.id);
+      doSite = await cobrancaDaSolicitacao(db, s, usuario.id);
+      pag = doSite.pag;
     } else if (typeof corpo.pagamento_id === 'string' && UUID.test(corpo.pagamento_id)) {
       pag = await db.um('pagamentos', { select: '*', id: 'eq.' + corpo.pagamento_id, cliente_id: 'eq.' + usuario.id });
       if (!pag || pag.status !== 'pendente') return erro(res, 404, 'Cobrança não encontrada ou já paga.');
@@ -68,7 +71,8 @@ export default async function handler(req, res) {
         }
         if (blackVencida(s)) return erro(res, 409, PRAZO_BLACK);
         sol = s;
-        pag = await cobrancaDaSolicitacao(db, s, usuario.id);
+        doSite = await cobrancaDaSolicitacao(db, s, usuario.id);
+        pag = doSite.pag;
       }
     } else {
       return erro(res, 400, 'Informe a solicitação ou a cobrança.');
@@ -88,7 +92,8 @@ export default async function handler(req, res) {
     pag = conferido.pag;
     if (acao === 'resumo') {
       // regra dos cupons (10% / 20% pela faixa de valor) para a tela explicar antes de o cliente digitar
-      return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: conferido.aviso, regra_cupom: await regraDosCupons(db) });
+      const aviso = conferido.aviso || doSite.aviso;
+      return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso, aviso_tipo: conferido.aviso ? 'erro' : doSite.tipo || null, regra_cupom: await regraDosCupons(db) });
     }
     if (conferido.aviso) {
       // o valor mudou: o cliente confere antes de ir para o Mercado Pago
@@ -161,13 +166,14 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
       // admin mudou o valor: atualiza (recalculando o cupom, se houver) e descarta o link antigo
       pag = await trocarBase(db, pag, s.valor_final);
     }
-    return pag;
+    return { pag, aviso: null };
   }
 
   const titulo = (s.resumo && s.resumo.itens && s.resumo.itens[0] && s.resumo.itens[0].nome) || 'Projeto';
   const vencimento = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
+  let novo;
   try {
-    return await db.inserir('pagamentos', {
+    novo = await db.inserir('pagamentos', {
       cliente_id: clienteId,
       solicitacao_id: s.id,
       descricao: texto(s.codigo + ' — ' + titulo, 160),
@@ -176,7 +182,10 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
     });
   } catch (e) {
     // dois cliques ao mesmo tempo: o índice único deixou só um passar
-    if (e.status === 409 || e.code === '23505') return db.um('pagamentos', filtro);
+    if (e.status === 409 || e.code === '23505') return { pag: await db.um('pagamentos', filtro), aviso: null };
     throw e;
   }
+  // cupom digitado no "Monte sua solução" do site: aplica só agora, na criação da cobrança
+  // (se o cliente remover na etapa de pagamento, não volta sozinho)
+  return aplicarCupomDoSite(db, novo, s);
 }

@@ -129,7 +129,12 @@ with item(arquivo, o_que, nome) as (values
   -- 39 aviso de acesso de cliente
   ('39_acessos_clientes', 'tabela', 'acessos_clientes'),
   ('39_acessos_clientes', 'política', 'acessos_clientes_admin_leitura'),
-  ('39_acessos_clientes', 'função', 'registrar_acesso_cliente')
+  ('39_acessos_clientes', 'função', 'registrar_acesso_cliente'),
+  -- 40 cupom digitado no "Monte sua solução" do site
+  ('40_cupom_do_site', 'coluna', 'solicitacoes.cupom_id'),
+  ('40_cupom_do_site', 'coluna', 'solicitacoes.cupom_codigo'),
+  ('40_cupom_do_site', 'restrição', 'solicitacoes_cupom_codigo_check'),
+  ('40_cupom_do_site', 'gatilho', 'trg_cupom_renomeado_solicitacoes')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,

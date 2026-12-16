@@ -12,15 +12,25 @@
 //                     (caminhoPersonalizacao(id, versao_atual + 1)).
 //   aprovar_proposta  {}                            -> aceita as alterações da CMK: libera o pagamento
 //   recusar_proposta  { mensagem }                  -> pede revisão da proposta: volta para a análise
+//
+// GET /api/solicitacoes?cupom=CODIGO   (público, chamado pelo "Monte sua solução" do site)
+//   Diz se o cupom vale e qual é a regra do desconto ({ valido, cupom: { codigo, percentual,
+//   valor_faixa, percentual_faixa } }). O cupom vai no cfg ("cupom") e é conferido de novo ao
+//   criar a solicitação (sql/40_cupom_do_site.sql). Fica aqui pelo limite de 12 arquivos em api/.
 import { criarDb } from '../lib/supabase.js';
 import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarErro, UUID } from '../lib/http.js';
 import { sanitizarCfg, calcular, texto } from '../lib/selecao.js';
 import { BLACK, blackAtiva, prazoPagamentoBlack } from '../lib/black-config.js';
+import { cupomAtivo, regraPublica } from '../lib/cupons.js';
 import { CLIENTE_PODE_EDITAR, caminhoPersonalizacao, registrarEvento, avisarAdmins, avisarCliente } from '../lib/fluxo-solicitacao.js';
 
 const LIMITE_POR_HORA = 15;
 
+// Páginas do site que podem conferir o cupom (CORS). Testes locais do site: localhost:4173.
+const ORIGENS_SITE = ['https://www.cmkcogit.com.br', 'https://cmkcogit.com.br', 'http://localhost:4173', 'http://127.0.0.1:4173'];
+
 export default async function handler(req, res) {
+  if (req.method === 'GET') return conferirCupomDoSite(req, res);
   if (req.method !== 'POST') return erro(res, 405, 'Método não permitido.');
 
   let db;
@@ -42,9 +52,17 @@ export default async function handler(req, res) {
   try {
     // mesma configuração já registrada? devolve ela
     const existente = await db.um('solicitacoes', {
-      select: 'id,codigo,status,estruturado', cliente_id: 'eq.' + usuario.id, ref_site: 'eq.' + cfg.ref
+      select: 'id,codigo,status,estruturado,cupom_id', cliente_id: 'eq.' + usuario.id, ref_site: 'eq.' + cfg.ref
     });
-    if (existente) return json(res, 200, { ok: true, nova: false, solicitacao: existente });
+    if (existente) {
+      // a mesma seleção voltou do site agora com cupom: guarda, se ainda não há cobrança paga
+      const cupomNovo = cfg.cupom && !existente.cupom_id && !['paga', 'cancelada'].includes(existente.status) ? await cupomAtivo(db, cfg.cupom) : null;
+      if (cupomNovo) {
+        await db.atualizar('solicitacoes', { id: 'eq.' + existente.id, cupom_id: 'is.null' }, { cupom_id: cupomNovo.id, cupom_codigo: cupomNovo.codigo });
+      }
+      const { cupom_id: _c, ...sol } = existente;
+      return json(res, 200, { ok: true, nova: false, solicitacao: sol, ...(cupomNovo ? { cupom: { codigo: cupomNovo.codigo, guardado: true } } : {}) });
+    }
 
     // limite simples contra abuso
     const umaHora = new Date(Date.now() - 3600_000).toISOString();
@@ -73,6 +91,9 @@ export default async function handler(req, res) {
     const selecao = { objetivos: cfg.objetivos, servicos: cfg.servicos, complementos: cfg.complementos };
     if (comModelo) selecao.personalizacao = cfg.personalizacao === true;
 
+    // cupom do site: confere de novo (pode ter sido desativado depois que o site conferiu)
+    const cupom = cfg.cupom ? await cupomAtivo(db, cfg.cupom) : null;
+
     const linha = {
       cliente_id: usuario.id,
       ref_site: cfg.ref,
@@ -85,6 +106,7 @@ export default async function handler(req, res) {
       valor_calculado: calc.valor,
       valor_final: null,
       status: 'em_validacao',
+      ...(cupom ? { cupom_id: cupom.id, cupom_codigo: cupom.codigo } : {}),
       // pedido da Black: preço e data registrados; o pagamento só vale com esse preço até promo_pagar_ate
       ...(calc.promo ? {
         promo: calc.promo,
@@ -120,12 +142,15 @@ export default async function handler(req, res) {
     await avisarAdmins(db, nova, {
       tipo: 'solicitacao_nova', titulo: (calc.promo ? 'Black da Cogit · ' : '') + 'Nova solicitação ' + nova.codigo,
       mensagem: (calc.promo ? 'Preço da Black garantido; pagamento até ' + (calc.tipo_preco === 'fixed' ? '27/11 às 23h59' : '04/12, após validar o escopo') + '. ' : '') + (comModelo ? (cfg.personalizacao ? 'Modelo pronto com site personalizado pelo cliente.' : 'Modelo pronto sem personalização.') : 'Aguardando análise da CMK.')
+        + (cupom ? ' Cupom do site: ' + cupom.codigo + ' (aplicado no pagamento).' : '')
     });
 
     return json(res, 201, {
       ok: true,
       nova: true,
-      solicitacao: { id: nova.id, codigo: nova.codigo, status: nova.status, estruturado: nova.estruturado }
+      solicitacao: { id: nova.id, codigo: nova.codigo, status: nova.status, estruturado: nova.estruturado },
+      // cupom do site: guardado (aplicado no pagamento) ou não vale mais
+      ...(cfg.cupom ? { cupom: cupom ? { codigo: cupom.codigo, guardado: true } : { codigo: cfg.cupom, guardado: false } } : {})
     });
   } catch (e) {
     registrarErro('solicitacoes', e);
@@ -214,5 +239,28 @@ async function acaoDoCliente(res, db, usuario, corpo) {
       return erro(res, 500, 'Falta atualizar o banco: rode o sql/32_analise_aprovacao.sql no Supabase.');
     }
     return erro(res, 500, 'Não foi possível concluir agora. Tente novamente.');
+  }
+}
+
+// GET ?cupom=CODIGO — o "Monte sua solução" confere o cupom antes de levar à plataforma.
+// Público (o visitante ainda não tem conta): devolve só se vale e a regra do desconto.
+async function conferirCupomDoSite(req, res) {
+  const origem = req.headers.origin;
+  if (origem && ORIGENS_SITE.includes(origem)) {
+    res.setHeader('Access-Control-Allow-Origin', origem);
+    res.setHeader('Vary', 'Origin');
+  }
+  let codigo = '';
+  try { codigo = new URL(req.url, 'http://x').searchParams.get('cupom') || ''; } catch { /* sem código */ }
+  if (!codigo.trim()) return erro(res, 400, 'Digite o código do cupom.');
+  let db;
+  try { db = criarDb(); } catch (e) { registrarErro('solicitacoes:cupom:config', e); return erro(res, 500, 'Não foi possível conferir o cupom agora.'); }
+  try {
+    const cupom = await cupomAtivo(db, codigo);
+    if (!cupom) return json(res, 200, { ok: true, valido: false, erro: 'Cupom inválido ou indisponível. Confira o código.' });
+    return json(res, 200, { ok: true, valido: true, cupom: regraPublica(cupom) });
+  } catch (e) {
+    registrarErro('solicitacoes:cupom', e);
+    return erro(res, 502, 'Não foi possível conferir o cupom agora. Tente de novo em instantes.');
   }
 }

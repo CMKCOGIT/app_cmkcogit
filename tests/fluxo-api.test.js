@@ -800,3 +800,89 @@ test('cupom: renovação de plano não aceita cupom; cobrança paga não muda; o
   const acao = await checkout({ solicitacao_id: id, acao: 'apagar_tudo' });
   assert.equal(acao.status, 400);
 });
+
+// ---- cupom digitado no "Monte sua solução" do site (sql/40) ----
+test('cupom do site: GET público confere o código (CORS só para o site) e devolve só a regra', async () => {
+  const ok = await chamar('solicitacoes', { metodo: 'GET', url: '/api/solicitacoes?cupom=%20aquirp%20', headers: { origin: 'https://www.cmkcogit.com.br' } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.json, { ok: true, valido: true, cupom: { codigo: 'AQUIRP', percentual: 10, valor_faixa: 1000, percentual_faixa: 20 } });
+  // sem id, sem ativo e sem nada da cobrança
+  assert.equal(ok.json.cupom.id, undefined);
+  const cab = await (async () => {
+    const handler = (await import('../api/solicitacoes.js')).default;
+    const res = { cabecalhos: {}, setHeader(k, v) { this.cabecalhos[k.toLowerCase()] = v; }, end() {} };
+    await handler({ method: 'GET', url: '/api/solicitacoes?cupom=AQUIRP', headers: { origin: 'https://www.cmkcogit.com.br' } }, res);
+    const res2 = { cabecalhos: {}, setHeader(k, v) { this.cabecalhos[k.toLowerCase()] = v; }, end() {} };
+    await handler({ method: 'GET', url: '/api/solicitacoes?cupom=AQUIRP', headers: { origin: 'https://malicioso.example' } }, res2);
+    return [res.cabecalhos['access-control-allow-origin'], res2.cabecalhos['access-control-allow-origin'], res.cabecalhos['cache-control']];
+  })();
+  assert.deepEqual(cab, ['https://www.cmkcogit.com.br', undefined, 'no-store']);
+
+  for (const codigo of ['ANTIGO20', 'NAOEXISTE', 'a', '<script>']) {
+    const r = await chamar('solicitacoes', { metodo: 'GET', url: '/api/solicitacoes?cupom=' + encodeURIComponent(codigo) });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.json.valido, r.json.cupom], [false, undefined], codigo);
+  }
+  const vazio = await chamar('solicitacoes', { metodo: 'GET', url: '/api/solicitacoes' });
+  assert.equal(vazio.status, 400);
+  // o resto da rota continua exigindo login
+  assert.equal((await chamar('solicitacoes', { metodo: 'PUT' })).status, 405);
+  assert.equal((await chamar('solicitacoes', { corpo: { cfg: cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }]) } })).status, 401);
+});
+
+test('cupom do site: vai no cfg, fica guardado na solicitação e é aplicado sozinho na cobrança (faixa pelo valor aprovado)', async () => {
+  banco.profiles.push({ id: uuid(), role: 'admin' });
+  const r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: { ...cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomdositeref123456'), cupom: ' aquirp ' } } });
+  assert.equal(r.status, 201);
+  assert.deepEqual(r.json.cupom, { codigo: 'AQUIRP', guardado: true });
+  const s = banco.solicitacoes.find((x) => x.id === r.json.solicitacao.id);
+  assert.equal(s.cupom_codigo, 'AQUIRP');
+  assert.equal(s.cupom_id, banco.cupons.find((c) => c.codigo === 'AQUIRP').id);
+  assert.match(banco.notificacoes.map((n) => n.mensagem).join(' '), /Cupom do site: AQUIRP/);
+
+  // a CMK aprova R$ 1.200 → 20%
+  aprovarPelaCmk(s.id);
+  s.valor_final = 1200;
+  const res = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.equal(res.status, 200);
+  assert.deepEqual([res.json.valor_original, res.json.desconto, res.json.valor_final], [1200, 240, 960]);
+  assert.deepEqual(res.json.cupom, { codigo: 'AQUIRP', percentual: 20 });
+  assert.equal(res.json.aviso_tipo, 'ok');
+  assert.match(res.json.aviso, /AQUIRP que você usou no site foi aplicado/);
+
+  // o cliente remove: não volta sozinho
+  const rem = await checkout({ pagamento_id: res.json.pagamento_id, acao: 'remover_cupom' });
+  assert.equal(rem.json.valor_final, 1200);
+  const de2 = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.deepEqual([de2.json.cupom, de2.json.valor_final, de2.json.aviso], [null, 1200, null]);
+  assert.equal(banco.pagamentos.filter((p) => p.solicitacao_id === s.id).length, 1);
+});
+
+test('cupom do site: desativado antes da cobrança não aplica e avisa; inválido no cfg não é guardado', async () => {
+  const r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: { ...cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomdesativref12345'), cupom: 'EJNPODJOVENS' } } });
+  const s = banco.solicitacoes.find((x) => x.id === r.json.solicitacao.id);
+  assert.equal(s.cupom_codigo, 'EJNPODJOVENS');
+  banco.cupons.find((c) => c.codigo === 'EJNPODJOVENS').ativo = false;
+  aprovarPelaCmk(s.id);
+  const res = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.deepEqual([res.json.cupom, res.json.valor_final, res.json.aviso_tipo], [null, 600, 'erro']);
+  assert.match(res.json.aviso, /EJNPODJOVENS que você usou no site não está mais disponível/);
+
+  for (const [ref, cupom] of [['cupomruimref12345678', 'ANTIGO20'], ['cupomlixoref12345678', '<b>x</b>'], ['cupomnumref123456789', 123]]) {
+    const x = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: { ...cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], ref), cupom } } });
+    assert.equal(x.status, 201, String(cupom));
+    const sx = banco.solicitacoes.find((y) => y.id === x.json.solicitacao.id);
+    assert.deepEqual([sx.cupom_id, sx.cupom_codigo], [undefined, undefined]);
+    assert.deepEqual(x.json.cupom, cupom === 'ANTIGO20' ? { codigo: 'ANTIGO20', guardado: false } : undefined);
+  }
+});
+
+test('cupom do site: a mesma seleção volta do site com cupom → guarda na solicitação existente (sem duplicar)', async () => {
+  const cfg = cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomdepoisref123456');
+  const a = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg } });
+  const b = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: { ...cfg, cupom: 'AQUIRP' } } });
+  assert.deepEqual([b.status, b.json.nova, b.json.solicitacao.id, b.json.cupom], [200, false, a.json.solicitacao.id, { codigo: 'AQUIRP', guardado: true }]);
+  assert.equal(b.json.solicitacao.cupom_id, undefined);
+  assert.equal(banco.solicitacoes.length, 1);
+  assert.equal(banco.solicitacoes[0].cupom_codigo, 'AQUIRP');
+});

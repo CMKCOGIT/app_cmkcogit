@@ -190,6 +190,9 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    tabela `acessos_clientes` e a função `registrar_acesso_cliente`. Sem ele a plataforma funciona normalmente, só não
    avisa. O e-mail usa o mesmo Resend das renovações (`RESEND_API_KEY` e `EMAIL_FROM` na Vercel).
 
+21. Rode `40_cupom_do_site.sql` **antes** de publicar a versão com **cupom no "Monte sua solução"** (veja "Cupom digitado
+   no site" em "Cupons de desconto"): cria `cupom_id` e `cupom_codigo` em `solicitacoes`.
+
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
 
@@ -426,5 +429,14 @@ A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histór
   modal de confirmação. Confirmado e salvo, **só o novo nome vale**: o antigo passa a dar "cupom inválido". O desconto e a
   faixa não mudam. Cobranças em aberto com o cupom passam a mostrar o novo nome (pelo `cupom_id`); cobranças pagas
   guardam o nome usado na época, e a contagem de usos continua (é feita pelo `cupom_id`).
+- **Cupom digitado no site (`sql/40`):** no fim do "Monte sua solução" (site, repositório CMK-Cogit) o visitante digita o
+  cupom e clica em **Aplicar**. O site confere em `GET /api/solicitacoes?cupom=CODIGO` (público, liberado por CORS só para
+  `www.cmkcogit.com.br`, `cmkcogit.com.br` e o teste local `localhost:4173`; responde só se vale e a regra 10% / 20%), mostra
+  o desconto e guarda o cupom no navegador (7 dias). Ao clicar em "Continuar na plataforma", o código vai no link `#cfg=`
+  (campo `cupom`). Ao criar a solicitação, o servidor confere de novo e grava `cupom_id`/`cupom_codigo` nela (a equipe vê
+  "Cupom do site" na solicitação e no aviso de nova solicitação). O desconto entra **sozinho quando a cobrança é criada**
+  (depois da aprovação da CMK), pela mesma regra de sempre e sobre o valor aprovado; a etapa de pagamento avisa "O cupom X
+  que você usou no site foi aplicado". Se o cupom foi desativado/excluído antes disso, não aplica e avisa. O cliente pode
+  remover o cupom na etapa de pagamento (não volta sozinho). Renomear o cupom atualiza o nome na solicitação (gatilho).
 - **Admin:** cadastrar (código, %, faixa "a partir de R$" com o % dela, e descrição), editar o cupom (nome, desconto e faixa), ativar/desativar e excluir; a lista mostra quantas cobranças
   pagas usaram cada cupom e o total de desconto. As cobranças com cupom mostram o código e o desconto na tabela.
