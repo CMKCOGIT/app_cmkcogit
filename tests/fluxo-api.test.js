@@ -856,6 +856,13 @@ test('cupom do site: vai no cfg, fica guardado na solicitação e é aplicado so
   const de2 = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
   assert.deepEqual([de2.json.cupom, de2.json.valor_final, de2.json.aviso], [null, 1200, null]);
   assert.equal(banco.pagamentos.filter((p) => p.solicitacao_id === s.id).length, 1);
+  assert.ok(s.cupom_removido_em, 'fica registrado que o cliente tirou o cupom do site');
+  // nem quando a CMK muda o valor ele volta sozinho; digitado, ainda vale
+  s.valor_final = 900;
+  const de3 = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.deepEqual([de3.json.cupom, de3.json.valor_final, de3.json.aviso], [null, 900, null]);
+  const dig = await checkout({ solicitacao_id: s.id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  assert.deepEqual([dig.status, dig.json.valor_final], [200, 810]);
 });
 
 test('cupom do site: desativado antes da cobrança não aplica e avisa; inválido no cfg não é guardado', async () => {
@@ -895,19 +902,27 @@ test('cupom: com o desconto o valor não pode ficar abaixo de R$ 1,00 — explic
   assert.match(a.json.erro || a.json.mensagem || JSON.stringify(a.json), /mínimo de R\$ 1,00/);
   assert.equal(banco.pagamentos.find((p) => p.id === res.json.pagamento_id).valor, 1);
 
-  // R$ 2,00 → aplica (R$ 1,80)
+  // a CMK muda para R$ 2,00 → ao abrir o pagamento de novo, o cupom do site entra SOZINHO (R$ 1,80)
   s.valor_final = 2;
-  const ok = await checkout({ pagamento_id: res.json.pagamento_id, acao: 'resumo' });
-  assert.equal(ok.json.valor_final, 2);
+  const ok = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.deepEqual([ok.json.valor_original, ok.json.desconto, ok.json.valor_final], [2, 0.2, 1.8]);
+  assert.deepEqual([ok.json.cupom, ok.json.aviso_tipo], [{ codigo: 'AQUIRP', percentual: 10 }, 'ok']);
+  assert.match(ok.json.aviso, /AQUIRP que você usou no site foi aplicado/);
+  // digitar de novo o mesmo cupom não muda nada
   const a2 = await checkout({ pagamento_id: res.json.pagamento_id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
   assert.equal(a2.status, 200);
   assert.deepEqual([a2.json.valor_original, a2.json.desconto, a2.json.valor_final], [2, 0.2, 1.8]);
+  assert.equal(banco.pagamentos.filter((p) => p.solicitacao_id === s.id).length, 1);
 
   // a CMK baixa o valor para R$ 1,00 com o cupom aplicado: o cupom sai e o cliente é avisado
   s.valor_final = 1;
   const baixo = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
   assert.deepEqual([baixo.json.cupom, baixo.json.valor_final, baixo.json.aviso_tipo], [null, 1, 'erro']);
-  assert.match(baixo.json.aviso, /AQUIRP não se aplica ao novo valor/);
+  assert.match(baixo.json.aviso, /AQUIRP .*não se aplica .*mínimo de R\$ 1,00/);
+  // e volta para R$ 2,00: o cupom do site entra de novo, sozinho
+  s.valor_final = 2;
+  const volta = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.deepEqual([volta.json.valor_final, volta.json.aviso_tipo], [1.8, 'ok']);
 });
 
 test('cupom do site: a mesma seleção volta do site com cupom → guarda na solicitação existente (sem duplicar)', async () => {
