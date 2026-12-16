@@ -1729,6 +1729,8 @@ a.widget-item:hover { border-color: rgba(26, 44, 82, 0.32); background: var(--li
 .sol-valor .sol-cupom { font-size: var(--text-xs); }
 p.sol-cupom { display: block; padding: 10px 12px; border: 1px solid color-mix(in srgb, #16A34A 45%, transparent); border-radius: 2px; background: color-mix(in srgb, #16A34A 7%, transparent); }
 p.sol-cupom small { font-weight: 400; color: var(--color-text-muted, #55595E); }
+.sol-cupom--aviso { color: var(--color-text-muted, #55595E); font-weight: 500; }
+p.sol-cupom--aviso { border-color: var(--color-border, #D5D7DA); background: transparent; }
 .sol-cupom svg { flex: none; width: 1em; height: 1em; margin-top: .15em; }
 .sol-card .pagina-acoes { width: auto; margin: 0; }
 .sol-card .pagina-acoes button { min-height: 42px; }

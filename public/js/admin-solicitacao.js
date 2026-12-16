@@ -146,7 +146,7 @@
       regraCupomSite(s.cupom_codigo).then((regra) => {
         const alvo = principal.querySelector('[data-cupom-site]');
         const texto = textoCupomSolicitacao(s, regra, null);
-        if (alvo && texto) alvo.textContent = texto + (regra ? ' · entra no pagamento' : '');
+        if (alvo && texto) alvo.textContent = texto + (texto.startsWith('Com o cupom') ? ' · entra no pagamento' : '');
       });
     }
 
