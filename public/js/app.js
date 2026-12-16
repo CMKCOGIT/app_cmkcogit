@@ -633,6 +633,7 @@ async function protegerPagina() {
       if (!cadastroConcluido(atual) || ehAdmin(atual) !== ehAdmin(guardado)) { window.location.reload(); return; }
       if (atual.nome !== guardado.nome || atual.email !== guardado.email) montarMenu(atual);
     }).catch((e) => console.warn('Não foi possível conferir o perfil:', e.message));
+    avisarAcesso(guardado);
     return guardado;
   }
   let perfil;
@@ -643,7 +644,36 @@ async function protegerPagina() {
     return null;
   }
   salvarPerfilCache(perfil);
-  return aplicarPerfil(perfil) ? perfil : null;
+  if (!aplicarPerfil(perfil)) return null;
+  avisarAcesso(perfil);
+  return perfil;
+}
+
+// Cliente abriu a plataforma: manda um sinal para a CMK ser avisada por e-mail (sql/39, lib/acessos.js).
+// No máximo um sinal a cada 10 min por aba; o servidor junta os sinais de uma mesma visita
+// (até 30 min sem sinal) e só o acesso NOVO gera e-mail. Silencioso: falha não aparece para o cliente.
+const CHAVE_SINAL_ACESSO = 'cmk_sinal_acesso_v1';
+const INTERVALO_SINAL_MS = 10 * 60 * 1000;
+function avisarAcesso(perfil) {
+  if (!perfil || ehAdmin(perfil) || avisarAcesso.enviando) return;
+  try {
+    const ultimo = JSON.parse(sessionStorage.getItem(CHAVE_SINAL_ACESSO) || 'null');
+    if (ultimo && ultimo.id === perfil.id && Date.now() - ultimo.em < INTERVALO_SINAL_MS) return;
+  } catch (_) { /* sem sessionStorage: segue (o servidor evita e-mails repetidos) */ }
+  avisarAcesso.enviando = true;
+  getSessao().then((sessao) => {
+    if (!sessao) return null;
+    return fetch('/api/notificacoes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sessao.access_token },
+      body: JSON.stringify({ acao: 'registrar_acesso', pagina: paginaAtual() })
+    });
+  }).then((r) => {
+    // só marca depois que o servidor confirmou: se a página mudar antes, a próxima manda de novo
+    if (r && r.ok) {
+      try { sessionStorage.setItem(CHAVE_SINAL_ACESSO, JSON.stringify({ id: perfil.id, em: Date.now() })); } catch (_) {}
+    }
+  }).catch(() => {}).finally(() => { avisarAcesso.enviando = false; });
 }
 
 // Regras de acesso por papel + menu. false = a página vai redirecionar.
