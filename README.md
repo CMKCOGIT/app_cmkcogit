@@ -394,5 +394,9 @@ A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histór
 - **Desativar ou excluir** (admin → Pagamentos → Cupons de desconto) impede novas aplicações. Em cobrança **em aberto**
   com o cupom, ele sai antes de abrir o Mercado Pago e o cliente vê o novo valor. Cobranças **já pagas** não mudam
   (o código e o desconto ficam copiados nelas, mesmo se o cupom for excluído). Mudar o % ou a faixa vale para as cobranças em aberto.
-- **Admin:** cadastrar (código, %, faixa "a partir de R$" com o % dela, e descrição), editar o desconto, ativar/desativar e excluir; a lista mostra quantas cobranças
+- **Renomear:** em **Editar cupom**, o campo do código fica travado; clicar nele (ou no nome do cupom na lista) abre um
+  modal de confirmação. Confirmado e salvo, **só o novo nome vale**: o antigo passa a dar "cupom inválido". O desconto e a
+  faixa não mudam. Cobranças em aberto com o cupom passam a mostrar o novo nome (pelo `cupom_id`); cobranças pagas
+  guardam o nome usado na época, e a contagem de usos continua (é feita pelo `cupom_id`).
+- **Admin:** cadastrar (código, %, faixa "a partir de R$" com o % dela, e descrição), editar o cupom (nome, desconto e faixa), ativar/desativar e excluir; a lista mostra quantas cobranças
   pagas usaram cada cupom e o total de desconto. As cobranças com cupom mostram o código e o desconto na tabela.

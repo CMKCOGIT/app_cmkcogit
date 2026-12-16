@@ -741,6 +741,49 @@ test('cupom por faixa: o admin muda a faixa ou a % → as cobranças em aberto s
   assert.equal(r.json.regra_cupom, null);
 });
 
+test('cupom renomeado pelo admin: só o novo nome vale; cobrança aberta passa a mostrar o novo nome; paga guarda o antigo', async () => {
+  // cobrança paga com AQUIRP antes da troca de nome
+  const idPago = await solicitacaoAprovada('cupomrenomepagoref12');
+  await checkout({ solicitacao_id: idPago, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  await checkout({ solicitacao_id: idPago });
+  const pago = banco.pagamentos.find((p) => p.solicitacao_id === idPago);
+  mpPagou(pago.id, 540);
+  assert.equal((await chamar('verificar-pagamento', { token: 'tok-ana', corpo: { pagamento_id: pago.id } })).json.status, 'pago');
+  // cobrança em aberto com AQUIRP aplicado
+  const idAberto = await solicitacaoAprovada('cupomrenomeabertoref');
+  banco.solicitacoes.find((s) => s.id === idAberto).valor_final = 1490;
+  await checkout({ solicitacao_id: idAberto, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+
+  banco.cupons.find((c) => c.codigo === 'AQUIRP').codigo = 'AQUIRP2027'; // admin renomeou
+
+  // o nome antigo não vale mais em compra nova
+  const outra = await solicitacaoAprovada('cupomrenomenovaref12');
+  const velho = await checkout({ solicitacao_id: outra, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  assert.equal(velho.status, 422);
+  assert.equal(velho.json.codigo, 'cupom_invalido');
+  const novo = await checkout({ solicitacao_id: outra, acao: 'aplicar_cupom', codigo: 'aquirp2027' });
+  assert.equal(novo.status, 200);
+  assert.deepEqual([novo.json.cupom.codigo, novo.json.valor_final], ['AQUIRP2027', 540]);
+
+  // a cobrança aberta: mesmo desconto, novo nome, sem aviso
+  const r = await checkout({ solicitacao_id: idAberto, acao: 'resumo' });
+  assert.deepEqual([r.json.cupom.codigo, r.json.cupom.percentual, r.json.valor_final, r.json.aviso], ['AQUIRP2027', 20, 1192, null]);
+  const pagAberto = banco.pagamentos.find((p) => p.solicitacao_id === idAberto);
+  assert.equal(pagAberto.cupom_codigo, 'AQUIRP2027');
+  // digitar o novo nome numa cobrança que ainda guarda o antigo: é o mesmo cupom (não é "segundo cupom")
+  pagAberto.cupom_codigo = 'AQUIRP';
+  const mesmo = await checkout({ solicitacao_id: idAberto, acao: 'aplicar_cupom', codigo: 'AQUIRP2027' });
+  assert.equal(mesmo.status, 200);
+  assert.deepEqual([mesmo.json.cupom.codigo, mesmo.json.valor_final], ['AQUIRP2027', 1192]);
+  // o Mercado Pago recebe o valor com desconto
+  const c = await checkout({ solicitacao_id: idAberto });
+  assert.equal(c.status, 200);
+  assert.equal(mp.prefs.at(-1).items[0].unit_price, 1192);
+
+  // a cobrança já paga guarda o nome usado na época
+  assert.deepEqual([pago.status, pago.cupom_codigo, Number(pago.valor)], ['pago', 'AQUIRP', 540]);
+});
+
 test('cupom: renovação de plano não aceita cupom; cobrança paga não muda; outro cliente não mexe', async () => {
   const ren = { id: uuid(), cliente_id: USUARIOS['tok-ana'].id, assinatura_id: uuid(), descricao: 'Renovação', valor: 99, status: 'pendente' };
   banco.pagamentos.push(ren);
