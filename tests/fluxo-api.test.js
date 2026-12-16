@@ -877,6 +877,39 @@ test('cupom do site: desativado antes da cobrança não aplica e avisa; inválid
   }
 });
 
+test('cupom: com o desconto o valor não pode ficar abaixo de R$ 1,00 — explica o motivo (não diz "indisponível")', async () => {
+  // cupom do site numa compra aprovada por R$ 1,00 (10% → R$ 0,90)
+  const r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: { ...cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomminimoref123456'), cupom: 'AQUIRP' } } });
+  const s = banco.solicitacoes.find((x) => x.id === r.json.solicitacao.id);
+  aprovarPelaCmk(s.id);
+  s.valor_final = 1;
+  const res = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.equal(res.status, 200);
+  assert.deepEqual([res.json.cupom, res.json.valor_final, res.json.aviso_tipo], [null, 1, 'erro']);
+  assert.match(res.json.aviso, /AQUIRP que você usou no site não se aplica a esta compra: .*mínimo de R\$ 1,00/);
+  assert.doesNotMatch(res.json.aviso, /não está mais disponível/);
+
+  // digitado na etapa de pagamento: 422 com o mesmo motivo
+  const a = await checkout({ pagamento_id: res.json.pagamento_id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  assert.equal(a.status, 422);
+  assert.match(a.json.erro || a.json.mensagem || JSON.stringify(a.json), /mínimo de R\$ 1,00/);
+  assert.equal(banco.pagamentos.find((p) => p.id === res.json.pagamento_id).valor, 1);
+
+  // R$ 2,00 → aplica (R$ 1,80)
+  s.valor_final = 2;
+  const ok = await checkout({ pagamento_id: res.json.pagamento_id, acao: 'resumo' });
+  assert.equal(ok.json.valor_final, 2);
+  const a2 = await checkout({ pagamento_id: res.json.pagamento_id, acao: 'aplicar_cupom', codigo: 'AQUIRP' });
+  assert.equal(a2.status, 200);
+  assert.deepEqual([a2.json.valor_original, a2.json.desconto, a2.json.valor_final], [2, 0.2, 1.8]);
+
+  // a CMK baixa o valor para R$ 1,00 com o cupom aplicado: o cupom sai e o cliente é avisado
+  s.valor_final = 1;
+  const baixo = await checkout({ solicitacao_id: s.id, acao: 'resumo' });
+  assert.deepEqual([baixo.json.cupom, baixo.json.valor_final, baixo.json.aviso_tipo], [null, 1, 'erro']);
+  assert.match(baixo.json.aviso, /AQUIRP não se aplica ao novo valor/);
+});
+
 test('cupom do site: a mesma seleção volta do site com cupom → guarda na solicitação existente (sem duplicar)', async () => {
   const cfg = cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], 'cupomdepoisref123456');
   const a = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg } });

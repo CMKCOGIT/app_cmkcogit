@@ -164,7 +164,11 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
   if (pag) {
     if (baseDaCobranca(pag) !== Number(s.valor_final)) {
       // admin mudou o valor: atualiza (recalculando o cupom, se houver) e descarta o link antigo
+      const cupomAntes = pag.cupom_codigo;
       pag = await trocarBase(db, pag, s.valor_final);
+      if (cupomAntes && pag && !pag.cupom_codigo) {
+        return { pag, aviso: `O cupom ${cupomAntes} não se aplica ao novo valor: com o desconto, ficaria abaixo do mínimo de R$ 1,00 para pagamento.`, tipo: 'erro' };
+      }
     }
     return { pag, aviso: null };
   }

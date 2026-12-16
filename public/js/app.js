@@ -354,6 +354,9 @@ function descontoCupom(regra, base) {
   return { percentual: p, desconto: d / 100, total: (b - d) / 100 };
 }
 const pctCupom = (n) => Number(n).toLocaleString('pt-BR') + '%';
+// Mesma regra do servidor (lib/cupons.js): com o desconto, o valor não pode ficar abaixo de R$ 1,00
+const CUPOM_VALOR_MINIMO = 1;
+const textoCupomAbaixoDoMinimo = (codigo) => `O cupom ${codigo} não se aplica a este valor: com o desconto, ficaria abaixo do mínimo de R$ 1,00 para pagamento.`;
 // Texto do cupom de uma solicitação (lista e detalhes).
 // cobranca: a cobrança em aberto da solicitação, se já existir (aí vale o que está nela).
 function textoCupomSolicitacao(s, regra, cobranca) {
@@ -368,6 +371,7 @@ function textoCupomSolicitacao(s, regra, cobranca) {
   const base = exato ? s.valor_final : Number(s.valor_calculado) > 0 ? s.valor_calculado : null;
   const calc = descontoCupom(regra, base);
   if (!calc) return `Cupom ${s.cupom_codigo} do site: o desconto entra no pagamento.`;
+  if (calc.total < CUPOM_VALOR_MINIMO) return textoCupomAbaixoDoMinimo(s.cupom_codigo);
   return exato
     ? `Com o cupom ${s.cupom_codigo} (${pctCupom(calc.percentual)}): ${brl(calc.total)} (− ${brl(calc.desconto)})`
     : `Com o cupom ${s.cupom_codigo} (${pctCupom(calc.percentual)}): a partir de ${brl(calc.total)} (− ${brl(calc.desconto)})`;
@@ -627,6 +631,7 @@ async function completarCupomPendente(alvo, cfg) {
   const base = m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : null;
   const calc = descontoCupom(regra, base);
   if (!calc) return;
+  if (calc.total < CUPOM_VALOR_MINIMO) { linha.textContent = textoCupomAbaixoDoMinimo(cfg.cupom); return; }
   const aPartir = /a partir/i.test(cfg.estimativa);
   linha.innerHTML = '<strong>Cupom ' + esc(cfg.cupom) + ' (' + pctCupom(calc.percentual) + '):</strong> ' + (aPartir ? 'a partir de ' : '') + esc(brl(calc.total))
     + ' (− ' + esc(brl(calc.desconto)) + '). O desconto entra no pagamento, sobre o valor aprovado pela CMK.';

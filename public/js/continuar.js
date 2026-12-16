@@ -85,6 +85,8 @@
   const regrasCupom = {};
   let cobrancaPorSolicitacao = {};
   const cupomDe = (s) => textoCupomSolicitacao(s, regrasCupom[s.cupom_codigo], cobrancaPorSolicitacao[s.id]);
+  // desconto que vai entrar (verde) ou aviso de que o cupom não se aplica (neutro)
+  const cupomAplica = (texto) => texto.startsWith('Com o cupom');
   const params = new URLSearchParams(window.location.search);
   let filtro = ['em_validacao', 'aguardando_pagamento', 'paga', 'cancelada'].includes(params.get('filtro')) ? params.get('filtro') : 'todas';
   // "Em análise" agrupa tudo antes da aprovação da CMK
@@ -171,7 +173,7 @@
         <p class="sol-meta">${icone('prazo')} ${fmtData(s.created_at)} · ${s.estruturado ? 'Preço fechado' : 'Sob medida'} · ${nomes.length} ${nomes.length === 1 ? 'item' : 'itens'}</p>
         <p class="sol-itens">${esc(nomes.slice(0, 3).join(', '))}${nomes.length > 3 ? ` <small>+${nomes.length - 3}</small>` : ''}</p>
         <footer>
-          <p class="sol-valor"><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong>${cupomDe(s) ? `<small class="sol-cupom">${icone('ok')} ${esc(cupomDe(s))}</small>` : ''}</p>
+          <p class="sol-valor"><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong>${cupomDe(s) ? `<small class="sol-cupom${cupomAplica(cupomDe(s)) ? '' : ' sol-cupom--aviso'}">${cupomAplica(cupomDe(s)) ? icone('ok') : icone('info')} ${esc(cupomDe(s))}</small>` : ''}</p>
           <p class="pagina-acoes">
             ${s.status === 'aguardando_pagamento' ? `<button type="button" data-pagar="${esc(s.id)}">${icone('pagamentos')} Pagar</button>` : ''}
             <button type="button" data-abrir="${esc(s.id)}" aria-haspopup="dialog">Ver detalhes ${icone('avancar')}</button>
@@ -272,7 +274,9 @@
       </section>
       <section class="resumo-investimento" aria-label="Investimento">
         <p><small>Investimento</small><strong>${esc(valorSolicitacao(s))}</strong></p>
-        ${cupomDe(s) ? `<p class="sol-cupom">${icone('ok')} <strong>${esc(cupomDe(s))}</strong><br><small>O desconto entra no pagamento, sobre o valor aprovado pela CMK.</small></p>` : ''}
+        ${cupomDe(s) ? (cupomAplica(cupomDe(s))
+          ? `<p class="sol-cupom">${icone('ok')} <strong>${esc(cupomDe(s))}</strong><br><small>O desconto entra no pagamento, sobre o valor aprovado pela CMK.</small></p>`
+          : `<p class="sol-cupom sol-cupom--aviso">${icone('info')} ${esc(cupomDe(s))}</p>`) : ''}
       </section>
       ${blocoSituacao(s)}
       ${blocoPersonalizacao(s)}
