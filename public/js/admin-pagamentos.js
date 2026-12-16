@@ -2,7 +2,7 @@
 // admin-pagamentos.js — aba "Pagamentos" do admin: todas as cobranças
 // (solicitações, funcionalidades e renovações), filtros, busca, "verificar no
 // Mercado Pago", os pagamentos que precisam de revisão (sql/33) com
-// "marcar como resolvido" (sql/34), os cupons de desconto (sql/36) e os
+// "marcar como resolvido" (sql/34), os cupons de desconto (sql/36 e 38) e os
 // últimos avisos do Mercado Pago.
 // =====================================================================
 (async function () {
@@ -199,12 +199,22 @@
     }
   }
 
-  // ---------------- cupons de desconto (sql/36) ----------------
+  // ---------------- cupons de desconto (sql/36 e sql/38) ----------------
   // O admin lê e altera a tabela direto (RLS: só admin). Quem valida o cupom do cliente é o servidor.
+  // Faixa de valor: abaixo de valor_faixa vale "percentual"; a partir dele, "percentual_faixa".
   const tabelaCupons = document.getElementById('tabela-cupons');
   const formCupom = document.getElementById('form-cupom');
+  const campoCodigo = document.getElementById('cupom-codigo');
+  const campoPct = document.getElementById('cupom-percentual');
+  const campoFaixa = document.getElementById('cupom-valor-faixa');
+  const campoPctFaixa = document.getElementById('cupom-percentual-faixa');
+  const campoDescricao = document.getElementById('cupom-descricao');
+  const btnSalvarCupom = document.getElementById('btn-salvar-cupom');
+  const btnCancelarEdicao = document.getElementById('btn-cancelar-edicao');
   let cupons = [];
-  formCupom.addEventListener('submit', cadastrarCupom);
+  let editando = null; // cupom em edição (o formulário de cadastro vira edição)
+  formCupom.addEventListener('submit', salvarCupom);
+  btnCancelarEdicao.addEventListener('click', () => sairDaEdicao());
 
   async function carregarCupons() {
     const { data, error } = await db.from('cupons').select('*').order('created_at', { ascending: true });
@@ -215,6 +225,12 @@
     }
     cupons = data || [];
     renderCupons();
+  }
+
+  const pct = (n) => Number(n).toLocaleString('pt-BR') + '%';
+  function textoDesconto(c) {
+    if (c.valor_faixa == null || c.percentual_faixa == null) return `${pct(c.percentual)}<small>em qualquer valor</small>`;
+    return `${pct(c.percentual)}<small>abaixo de ${brl(c.valor_faixa)}</small>${pct(c.percentual_faixa)}<small>a partir de ${brl(c.valor_faixa)}</small>`;
   }
 
   function renderCupons() {
@@ -233,11 +249,11 @@
       const u = usos[c.codigo];
       return `<tr>
         <td data-rotulo="Cupom"><span class="codigo-cupom">${esc(c.codigo)}</span>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>Cadastrado em ${fmtData(c.created_at)}</small></td>
-        <td data-rotulo="Desconto" class="num">${Number(c.percentual).toLocaleString('pt-BR')}%</td>
+        <td data-rotulo="Desconto" class="num">${textoDesconto(c)}</td>
         <td data-rotulo="Status"><span data-etiqueta="${c.ativo ? 'ok' : 'neutro'}">${c.ativo ? 'Ativo' : 'Inativo'}</span></td>
         <td data-rotulo="Usos pagos" class="num">${u ? u.n + '<small>− ' + brl(u.desconto) + ' em descontos</small>' : '0'}</td>
         <td data-rotulo="Ações" class="acoes">
-          <button type="button" data-cupom-acao="percentual" data-cupom="${esc(c.id)}">${icone('editar')} Desconto</button>
+          <button type="button" data-cupom-acao="editar" data-cupom="${esc(c.id)}">${icone('editar')} Editar desconto</button>
           <button type="button" data-cupom-acao="${c.ativo ? 'desativar' : 'ativar'}" data-cupom="${esc(c.id)}">${c.ativo ? 'Desativar' : 'Ativar'}</button>
           <button type="button" class="botao-icone" data-cancelar data-cupom-acao="excluir" data-cupom="${esc(c.id)}" aria-label="Excluir o cupom ${esc(c.codigo)}" title="Excluir">${icone('remover')}</button>
         </td>
@@ -246,28 +262,84 @@
     tabelaCupons.querySelectorAll('[data-cupom-acao]').forEach((b) => b.addEventListener('click', () => acaoCupom(b)));
   }
 
-  function lerPercentual(valor) {
-    const n = Number(String(valor).replace(',', '.'));
-    return n > 0 && n < 100 ? Math.round(n * 100) / 100 : null;
+  function lerNumero(valor) {
+    const t = String(valor ?? '').trim().replace(',', '.');
+    return t === '' ? null : Number(t);
+  }
+  const pctValido = (n) => n != null && n > 0 && n < 100;
+
+  // Lê e confere o formulário. Devolve os campos para salvar ou null (com a mensagem de erro na tela).
+  function lerFormulario() {
+    const pctBase = lerNumero(campoPct.value);
+    const faixa = lerNumero(campoFaixa.value);
+    const pctFaixa = lerNumero(campoPctFaixa.value);
+    if (!pctValido(pctBase)) { mostrarErro('Desconto: informe uma porcentagem maior que 0 e menor que 100.'); return null; }
+    if ((faixa == null) !== (pctFaixa == null)) { mostrarErro('Faixa de valor: preencha "A partir de (R$)" e "Desconto a partir desse valor (%)" juntos, ou deixe os dois vazios.'); return null; }
+    if (faixa != null && !(faixa > 0)) { mostrarErro('"A partir de (R$)": informe um valor maior que zero.'); return null; }
+    if (pctFaixa != null && !pctValido(pctFaixa)) { mostrarErro('Desconto a partir do valor: informe uma porcentagem maior que 0 e menor que 100.'); return null; }
+    const r2 = (n) => Math.round(n * 100) / 100;
+    return {
+      percentual: r2(pctBase),
+      valor_faixa: faixa == null ? null : r2(faixa),
+      percentual_faixa: pctFaixa == null ? null : r2(pctFaixa),
+      descricao: campoDescricao.value.trim() || null
+    };
   }
 
-  async function cadastrarCupom(e) {
+  async function salvarCupom(e) {
     e.preventDefault();
     mostrarErro('');
-    const codigo = document.getElementById('cupom-codigo').value.replace(/\s+/g, '').toUpperCase();
-    const percentual = lerPercentual(document.getElementById('cupom-percentual').value);
-    const descricao = document.getElementById('cupom-descricao').value.trim();
+    const campos = lerFormulario();
+    if (!campos) return;
+    if (editando) {
+      ocupado(btnSalvarCupom, true, 'Salvando...');
+      const { error } = await db.from('cupons').update(campos).eq('id', editando.id);
+      ocupado(btnSalvarCupom, false);
+      if (error) { mostrarErro(/valor_faixa|percentual_faixa/.test(error.message) ? 'Falta atualizar o banco: rode o sql/38_cupons_faixa_valor.sql.' : 'Não foi possível salvar: ' + error.message); return; }
+      toast('Cupom ' + editando.codigo + ' atualizado. Vale para as próximas aplicações e para as cobranças em aberto.');
+      sairDaEdicao();
+      carregarCupons();
+      return;
+    }
+    const codigo = campoCodigo.value.replace(/\s+/g, '').toUpperCase();
     if (!/^[A-Z0-9_-]{3,40}$/.test(codigo)) { mostrarErro('Código do cupom: de 3 a 40 caracteres, só letras, números, - e _ (sem espaços nem acentos).'); return; }
-    if (!percentual) { mostrarErro('Desconto: informe uma porcentagem maior que 0 e menor que 100.'); return; }
     if (cupons.some((c) => c.codigo === codigo)) { mostrarErro('Já existe um cupom com o código ' + codigo + '.'); return; }
-    const btn = formCupom.querySelector('button[type=submit]');
-    ocupado(btn, true, 'Salvando...');
-    const { error } = await db.from('cupons').insert({ codigo, percentual, ativo: true, descricao: descricao || null, criado_por: perfil.id });
-    ocupado(btn, false);
-    if (error) { mostrarErro(error.code === '23505' ? 'Já existe um cupom com o código ' + codigo + '.' : 'Não foi possível cadastrar: ' + error.message); return; }
-    formCupom.reset();
+    ocupado(btnSalvarCupom, true, 'Salvando...');
+    const { error } = await db.from('cupons').insert({ codigo, ...campos, ativo: true, criado_por: perfil.id });
+    ocupado(btnSalvarCupom, false);
+    if (error) {
+      mostrarErro(error.code === '23505' ? 'Já existe um cupom com o código ' + codigo + '.'
+        : /valor_faixa|percentual_faixa/.test(error.message) ? 'Falta atualizar o banco: rode o sql/38_cupons_faixa_valor.sql.'
+        : 'Não foi possível cadastrar: ' + error.message);
+      return;
+    }
     toast('Cupom ' + codigo + ' cadastrado e ativo.');
+    sairDaEdicao();
     carregarCupons();
+  }
+
+  function entrarNaEdicao(c) {
+    editando = c;
+    campoCodigo.value = c.codigo;
+    campoCodigo.disabled = true; // o código não muda: para outro código, cadastre um cupom novo
+    campoPct.value = Number(c.percentual);
+    campoFaixa.value = c.valor_faixa == null ? '' : Number(c.valor_faixa);
+    campoPctFaixa.value = c.percentual_faixa == null ? '' : Number(c.percentual_faixa);
+    campoDescricao.value = c.descricao || '';
+    formCupom.dataset.editando = '';
+    btnSalvarCupom.textContent = 'Salvar ' + c.codigo;
+    btnCancelarEdicao.hidden = false;
+    formCupom.scrollIntoView({ block: 'center', behavior: MOVIMENTO_REDUZIDO ? 'auto' : 'smooth' });
+    campoPct.focus();
+  }
+
+  function sairDaEdicao() {
+    editando = null;
+    formCupom.reset();
+    campoCodigo.disabled = false;
+    delete formCupom.dataset.editando;
+    btnSalvarCupom.innerHTML = `${icone('adicionar')} Cadastrar cupom`;
+    btnCancelarEdicao.hidden = true;
   }
 
   async function acaoCupom(btn) {
@@ -275,14 +347,9 @@
     if (!c) return;
     const acao = btn.dataset.cupomAcao;
     mostrarErro('');
+    if (acao === 'editar') { entrarNaEdicao(c); return; }
     let campos = null;
-    if (acao === 'percentual') {
-      const novo = window.prompt(`Desconto do cupom ${c.codigo} (%):`, String(Number(c.percentual)).replace('.', ','));
-      if (novo === null) return;
-      const p = lerPercentual(novo);
-      if (!p) { mostrarErro('Desconto: informe uma porcentagem maior que 0 e menor que 100.'); return; }
-      campos = { percentual: p };
-    } else if (acao === 'ativar' || acao === 'desativar') {
+    if (acao === 'ativar' || acao === 'desativar') {
       if (acao === 'desativar' && !(await confirmarModal({
         titulo: 'Desativar o cupom ' + c.codigo + '?',
         texto: 'Ninguém mais consegue aplicar este cupom em novas compras, e ele sai das cobranças em aberto que ainda não foram pagas. Cobranças já pagas não mudam. Você pode ativar de novo quando quiser.',
@@ -301,9 +368,8 @@
       ? await db.from('cupons').delete().eq('id', c.id)
       : await db.from('cupons').update(campos).eq('id', c.id);
     if (error) { ocupado(btn, false); mostrarErro('Não foi possível salvar: ' + error.message); return; }
-    toast(acao === 'excluir' ? 'Cupom ' + c.codigo + ' excluído.'
-      : acao === 'percentual' ? 'Desconto do cupom ' + c.codigo + ' agora é ' + Number(campos.percentual).toLocaleString('pt-BR') + '%.'
-      : 'Cupom ' + c.codigo + (campos.ativo ? ' ativado.' : ' desativado.'));
+    if (editando && editando.id === c.id && acao === 'excluir') sairDaEdicao();
+    toast(acao === 'excluir' ? 'Cupom ' + c.codigo + ' excluído.' : 'Cupom ' + c.codigo + (campos.ativo ? ' ativado.' : ' desativado.'));
     carregarCupons();
   }
 

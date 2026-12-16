@@ -1,7 +1,7 @@
 // Cálculo e regras puras dos cupons (lib/cupons.js). O fluxo com as rotas está em fluxo-api.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calcularDesconto, normalizarCodigo, aceitaCupom, resumoCobranca } from '../lib/cupons.js';
+import { calcularDesconto, normalizarCodigo, aceitaCupom, resumoCobranca, percentualPara } from '../lib/cupons.js';
 
 test('desconto de 10% em centavos exatos', () => {
   assert.deepEqual(calcularDesconto(600, 10), { valor_original: 600, desconto_valor: 60, valor: 540 });
@@ -28,4 +28,15 @@ test('renovação de plano não aceita cupom; resumo com e sem cupom', () => {
     { pagamento_id: 'p', descricao: 'd', valor_original: 600, desconto: 0, valor_final: 600, cupom: null, aceita_cupom: true });
   assert.deepEqual(resumoCobranca({ id: 'p', descricao: 'd', valor: 540, valor_original: 600, desconto_valor: 60, cupom_codigo: 'AQUIRP', cupom_percentual: 10 }),
     { pagamento_id: 'p', descricao: 'd', valor_original: 600, desconto: 60, valor_final: 540, cupom: { codigo: 'AQUIRP', percentual: 10 }, aceita_cupom: true });
+});
+
+test('faixa de valor: 10% abaixo de R$ 1.000 e 20% a partir de R$ 1.000; sem faixa, um desconto só', () => {
+  const parceria = { percentual: 10, valor_faixa: 1000, percentual_faixa: 20 };
+  assert.equal(percentualPara(parceria, 600), 10);
+  assert.equal(percentualPara(parceria, 999.99), 10);
+  assert.equal(percentualPara(parceria, 1000), 20);
+  assert.equal(percentualPara(parceria, '1000.00'), 20);
+  assert.equal(percentualPara(parceria, 1490), 20);
+  assert.equal(percentualPara({ percentual: 15, valor_faixa: null, percentual_faixa: null }, 5000), 15);
+  assert.equal(percentualPara({ percentual: '10.00', valor_faixa: '1000.00', percentual_faixa: '20.00' }, 1080), 20);
 });

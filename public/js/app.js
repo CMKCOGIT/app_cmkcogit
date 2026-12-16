@@ -738,6 +738,9 @@ async function api(caminho, corpo, metodo = 'POST') {
 async function irParaCheckout(corpo) {
   let resumo = await api('checkout', { ...corpo, acao: 'resumo' });
   const alvo = { pagamento_id: resumo.pagamento_id };
+  const regra = resumo.regra_cupom || null; // ex.: 10% abaixo de R$ 1.000 e 20% a partir de R$ 1.000 (servidor)
+  const pct = (n) => Number(n).toLocaleString('pt-BR') + '%';
+  const temFaixa = Boolean(regra && regra.valor_faixa != null && regra.percentual_faixa != null);
   return new Promise((resolver, rejeitar) => {
     const voltaFoco = document.activeElement;
     const dlg = document.createElement('dialog');
@@ -755,6 +758,7 @@ async function irParaCheckout(corpo) {
             <button type="submit" data-aplicar>Aplicar cupom</button>
           </div>
         </form>
+        <p class="etapa-pag-regra" data-regra hidden></p>
         <div class="etapa-pag-aplicado" data-cupom-aplicado hidden>
           <span>${icone('ok')}<span><strong data-cupom-titulo></strong><small data-cupom-detalhe></small></span></span>
           <button type="button" data-remover data-cancelar>${icone('remover')} Remover cupom</button>
@@ -783,8 +787,27 @@ async function irParaCheckout(corpo) {
       el.textContent = texto || '';
       if (tipo) el.dataset.tipo = tipo; else delete el.dataset.tipo;
     }
+    // Explica a regra e diz qual porcentagem vale para o valor deste serviço
+    function textoRegra() {
+      if (!regra || !resumo.aceita_cupom) return '';
+      if (!temFaixa) return `Cupom de parceria: ${pct(regra.percentual)} de desconto sobre o valor do serviço.`;
+      const acima = Number(resumo.valor_original) >= Number(regra.valor_faixa);
+      return `Cupons de parceria: ${pct(regra.percentual)} de desconto em serviços abaixo de ${brl(regra.valor_faixa)} e `
+        + `${pct(regra.percentual_faixa)} em serviços a partir de ${brl(regra.valor_faixa)}. `
+        + `Este serviço (${brl(resumo.valor_original)}) recebe ${pct(acima ? regra.percentual_faixa : regra.percentual)}.`;
+    }
+    function porQue(c) {
+      if (!temFaixa) return '';
+      const acima = Number(resumo.valor_original) >= Number(regra.valor_faixa);
+      if (acima && Number(c.percentual) === Number(regra.percentual_faixa)) return ` (serviço a partir de ${brl(regra.valor_faixa)})`;
+      if (!acima && Number(c.percentual) === Number(regra.percentual)) return ` (serviço abaixo de ${brl(regra.valor_faixa)})`;
+      return '';
+    }
     function render() {
       const c = resumo.cupom;
+      const regraTxt = textoRegra();
+      $('[data-regra]').textContent = regraTxt;
+      $('[data-regra]').hidden = !regraTxt;
       $('[data-descricao]').textContent = resumo.descricao || '';
       $('[data-original]').textContent = brl(resumo.valor_original);
       $('[data-final]').textContent = brl(resumo.valor_final);
@@ -792,10 +815,10 @@ async function irParaCheckout(corpo) {
       $('[data-form-cupom]').hidden = Boolean(c) || !resumo.aceita_cupom;
       $('[data-cupom-aplicado]').hidden = !c;
       if (c) {
-        $('[data-rotulo-desconto]').textContent = `Desconto do cupom ${c.codigo} (${Number(c.percentual).toLocaleString('pt-BR')}%)`;
+        $('[data-rotulo-desconto]').textContent = `Desconto do cupom ${c.codigo} (${pct(c.percentual)})`;
         $('[data-desconto]').textContent = '− ' + brl(resumo.desconto);
         $('[data-cupom-titulo]').textContent = 'Cupom ' + c.codigo + ' aplicado';
-        $('[data-cupom-detalhe]').textContent = `${Number(c.percentual).toLocaleString('pt-BR')}% de desconto: − ${brl(resumo.desconto)}`;
+        $('[data-cupom-detalhe]').textContent = `${pct(c.percentual)} de desconto${porQue(c)}: − ${brl(resumo.desconto)}`;
       }
     }
     function fechar() { dlg.close(); }
@@ -1585,7 +1608,7 @@ function mostrarErro(texto) {
   if (el) el.textContent = texto || '';
 }
 
-// Cupom registrado na cobrança (sql/36): "Cupom AQRP10 (10%): − R$ 149,00 · de R$ 1.490,00"
+// Cupom registrado na cobrança (sql/36): "Cupom AQUIRP (20%): − R$ 298,00 · de R$ 1.490,00"
 function linhaCupom(p) {
   if (!p || !p.cupom_codigo) return '';
   return `<small class="linha-cupom">Cupom ${esc(p.cupom_codigo)} (${Number(p.cupom_percentual).toLocaleString('pt-BR')}%): − ${brl(p.desconto_valor)} · de ${brl(p.valor_original)}</small>`;

@@ -183,6 +183,8 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    etapa de pagamento não abre.
    Já rodou o 36 com os códigos antigos (`AQRP10`, `PODEJOVENS10`)? Rode também `37_codigos_cupons.sql`: os cupons
    passam a ser **AQUIRP** (Aqui é Rio Preto) e **EJNPODJOVENS** (Pode Jovens), e os códigos antigos deixam de valer.
+   Depois rode `38_cupons_faixa_valor.sql`: os dois cupons passam a dar **10% em serviços abaixo de R$ 1.000,00** e
+   **20% em serviços a partir de R$ 1.000,00** (colunas `valor_faixa` e `percentual_faixa` em `cupons`).
 
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
@@ -383,10 +385,14 @@ A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histór
   só vale código cadastrado e **ativo** na tabela `cupons`; **um cupom por compra** (para trocar, remove o atual); **sem limite**
   de uso por cliente, CPF, e-mail ou conta; o desconto é calculado no servidor sobre o valor da cobrança (o navegador só manda
   o código). Renovação de plano mensal/anual não aceita cupom (não é compra nova).
+- **Desconto pela faixa de valor (`sql/38`):** o servidor olha o valor original da cobrança e escolhe o %:
+  abaixo de `valor_faixa` usa `percentual`; a partir dele (inclusive) usa `percentual_faixa`. AQUIRP e EJNPODJOVENS:
+  **10% abaixo de R$ 1.000,00 e 20% a partir de R$ 1.000,00** (R$ 999,99 → R$ 899,99; R$ 1.000,00 → R$ 800,00).
+  A etapa de pagamento explica a regra e diz qual % aquele serviço recebe. Cupom sem faixa dá sempre o mesmo %.
 - **Registro:** a cobrança guarda `cupom_codigo`, `cupom_percentual`, `valor_original`, `desconto_valor` e `valor` (= valor
   cobrado). O banco recusa cobrança com cupom cujo valor não feche (`pagamentos_cupom_check`).
 - **Desativar ou excluir** (admin → Pagamentos → Cupons de desconto) impede novas aplicações. Em cobrança **em aberto**
   com o cupom, ele sai antes de abrir o Mercado Pago e o cliente vê o novo valor. Cobranças **já pagas** não mudam
-  (o código e o desconto ficam copiados nelas, mesmo se o cupom for excluído). Mudar o % vale para as cobranças em aberto.
-- **Admin:** cadastrar (código, % e descrição), mudar o %, ativar/desativar e excluir; a lista mostra quantas cobranças
+  (o código e o desconto ficam copiados nelas, mesmo se o cupom for excluído). Mudar o % ou a faixa vale para as cobranças em aberto.
+- **Admin:** cadastrar (código, %, faixa "a partir de R$" com o % dela, e descrição), editar o desconto, ativar/desativar e excluir; a lista mostra quantas cobranças
   pagas usaram cada cupom e o total de desconto. As cobranças com cupom mostram o código e o desconto na tabela.

@@ -33,7 +33,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
-  <link rel="stylesheet" href="/css/plataforma.css?v=7559246a8b">
+  <link rel="stylesheet" href="/css/plataforma.css?v=701903e288">
   <link rel="stylesheet" href="/css/identidade.css?v=5542c4f832">
   <link rel="stylesheet" href="/css/assistente.css?v=d8513037c9">
 </head>
@@ -109,14 +109,20 @@
     <section aria-labelledby="titulo-cupons" class="secao-cupons" id="secao-cupons">
       <div class="secao-topo"><h2 id="titulo-cupons">Cupons de desconto</h2></div>
       <p class="nota">O cliente digita o cupom na etapa de pagamento. Um cupom por compra e sem limite de uso por cliente. Vale enquanto estiver cadastrado e ativo: desativar ou excluir impede novos usos e não muda cobranças já pagas. Renovações de plano não aceitam cupom.</p>
+      <p class="nota"><strong>Desconto pela faixa de valor:</strong> a plataforma olha o valor do serviço na cobrança e aplica o desconto da faixa. Parcerias: 10% em serviços abaixo de R$ 1.000,00 e 20% a partir de R$ 1.000,00. Deixe "A partir de" vazio para o cupom ter um desconto só.</p>
       <form id="form-cupom" class="form-cupom" novalidate>
         <p class="campo"><label for="cupom-codigo">Código</label>
           <input type="text" id="cupom-codigo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ex.: PARCEIRO10" required></p>
         <p class="campo"><label for="cupom-percentual">Desconto (%)</label>
           <input type="number" id="cupom-percentual" min="0.01" max="99.99" step="0.01" value="10" inputmode="decimal" required></p>
+        <p class="campo"><label for="cupom-valor-faixa">A partir de (R$)</label>
+          <input type="number" id="cupom-valor-faixa" min="0.01" step="0.01" value="1000" inputmode="decimal" placeholder="Opcional"></p>
+        <p class="campo"><label for="cupom-percentual-faixa">Desconto a partir desse valor (%)</label>
+          <input type="number" id="cupom-percentual-faixa" min="0.01" max="99.99" step="0.01" value="20" inputmode="decimal" placeholder="Opcional"></p>
         <p class="campo"><label for="cupom-descricao">Descrição (opcional)</label>
           <input type="text" id="cupom-descricao" maxlength="200" placeholder="Ex.: Parceria com ..."></p>
-        <button type="submit"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#adicionar"></use></svg> Cadastrar cupom</button>
+        <p class="form-cupom-botoes"><button type="submit" id="btn-salvar-cupom"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#adicionar"></use></svg> Cadastrar cupom</button>
+          <button type="button" id="btn-cancelar-edicao" data-secundario hidden>Cancelar edição</button></p>
       </form>
       <div class="tabela-rolagem">
         <table class="tabela-limpa tabela-cupons">
@@ -141,8 +147,8 @@
   </main>
   <script src="js/vendor/supabase-2.45.4.min.js"></script>
   <script src="/config.js"></script>
-  <script src="js/app.js?v=c09e12e7ee"></script>
+  <script src="js/app.js?v=e92327b5d9"></script>
   <script src="js/assistente.js?v=cb25ae8335"></script>
-  <script src="js/admin-pagamentos.js?v=c84c0f3243"></script>
+  <script src="js/admin-pagamentos.js?v=5bac6b88da"></script>
 </body>
 </html>

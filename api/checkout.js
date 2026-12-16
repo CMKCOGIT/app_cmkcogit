@@ -12,7 +12,7 @@ import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarE
 import { criarPreferencia, linkDaPreferencia } from '../lib/mercadopago.js';
 import { texto } from '../lib/selecao.js';
 import { blackVencida } from '../lib/black-config.js';
-import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca } from '../lib/cupons.js';
+import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca, regraDosCupons } from '../lib/cupons.js';
 
 const ACOES = ['pagar', 'resumo', 'aplicar_cupom', 'remover_cupom'];
 
@@ -86,7 +86,10 @@ export default async function handler(req, res) {
     // o cupom aplicado ainda vale? (o admin pode ter desativado, excluído ou mudado o %)
     const conferido = await conferirCupom(db, pag);
     pag = conferido.pag;
-    if (acao === 'resumo') return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: conferido.aviso });
+    if (acao === 'resumo') {
+      // regra dos cupons (10% / 20% pela faixa de valor) para a tela explicar antes de o cliente digitar
+      return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: conferido.aviso, regra_cupom: await regraDosCupons(db) });
+    }
     if (conferido.aviso) {
       // o valor mudou: o cliente confere antes de ir para o Mercado Pago
       return json(res, 409, { ok: false, codigo: 'cupom_alterado', erro: conferido.aviso, ...resumoCobranca(pag) });
