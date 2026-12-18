@@ -34,6 +34,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
   <link rel="stylesheet" href="/css/plataforma.css?v=565fa07c23">
+  <link rel="stylesheet" href="/css/pagar.css?v=3c27ea977f">
   <link rel="stylesheet" href="/css/identidade.css?v=e5597eeeb4">
 </head>
 <body class="app">
@@ -45,7 +46,7 @@
       <div>
         <p class="pagina-rotulo">Plataforma do cliente</p>
         <h1>Pagamentos</h1>
-        <p>Suas cobranças, o que já foi pago e o que está em aberto. Pix, cartão ou boleto pelo Mercado Pago.</p>
+        <p>Suas cobranças, o que já foi pago e o que está em aberto. Pix, cartão ou boleto pelo Mercado Pago. Precisa devolver uma compra? Use "Pedir reembolso" na cobrança paga.</p>
       </div>
     </header>
     <p id="aviso" role="status"></p>
@@ -111,6 +112,11 @@
           </ul>
           <p class="nota">O pagamento é confirmado direto com o Mercado Pago. Pagou e não atualizou? Use "Já paguei".</p>
         </section>
+        <section aria-labelledby="titulo-reembolso">
+          <h2 id="titulo-reembolso">Reembolso</h2>
+          <p class="nota">Em uma cobrança paga, clique em <strong>Pedir reembolso</strong> e conte o motivo. A CMK responde em poucos dias úteis e, se estiver tudo certo, o Mercado Pago devolve o valor na mesma forma de pagamento.</p>
+          <button type="button" class="botao-texto" id="como-reembolso">Ver prazos do reembolso</button>
+        </section>
         <section aria-labelledby="titulo-ajuda">
           <h2 id="titulo-ajuda">Precisa de ajuda?</h2>
           <a id="falar-conosco" class="widget-whatsapp" href="#" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#whatsapp"></use></svg>
@@ -122,7 +128,8 @@
 
   <script src="js/vendor/supabase-2.45.4.min.js"></script>
   <script src="/config.js"></script>
-  <script src="js/app.js?v=a8f6b75533"></script>
-  <script src="js/pagamentos.js?v=dce121e915"></script>
+  <script src="js/app.js?v=4e6d35bfd4"></script>
+  <script src="js/reembolso.js?v=8ef3b6fa57"></script>
+  <script src="js/pagamentos.js?v=1192ce9d8a"></script>
 </body>
 </html>

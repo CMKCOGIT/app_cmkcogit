@@ -314,7 +314,7 @@ const ROTULO_RESULTADO_MP = {
   solicitacao_nao_liberada: 'Solicitação não aprovada', cobranca_cancelado: 'Pago com a cobrança cancelada',
   cobranca_reembolsado: 'Pago com a cobrança estornada', cobranca_falhou: 'Pago com a cobrança com falha'
 };
-const ROTULO_ORIGEM_MP = { webhook: 'Aviso automático', retorno: 'Volta do checkout', verificacao: '"Já paguei"', conciliacao: 'Conciliação diária' };
+const ROTULO_ORIGEM_MP = { plataforma: 'Pago na página da CMK', reembolso: 'Estorno pela plataforma', webhook: 'Aviso automático', retorno: 'Volta do checkout', verificacao: '"Já paguei"', conciliacao: 'Conciliação diária' };
 
 function etiquetaStatus(grupo, valor) {
   return `<span data-etiqueta="${(TOM_STATUS[grupo] || {})[valor] || 'neutro'}">${esc(rotulo(grupo, valor))}</span>`;
@@ -420,7 +420,7 @@ function linhaDoTempoHtml(lista) {
 // O banco (RLS) e as rotas /api também bloqueiam; isto é a navegação.
 // ---------------------------------------------------------------------
 const INICIO_ADMIN = 'admin-inicio.html';
-const PAGINAS_SO_CLIENTE = ['inicio.html', 'continuar.html', 'pagamentos.html', 'projetos.html', 'funcionalidades.html'];
+const PAGINAS_SO_CLIENTE = ['inicio.html', 'continuar.html', 'pagamentos.html', 'pagar.html', 'projetos.html', 'funcionalidades.html'];
 const PAGINAS_SO_ADMIN = [INICIO_ADMIN, 'admin.html', 'admin-solicitacao.html', 'admin-pagamentos.html', 'admin-projetos.html', 'admin-clientes.html', 'admin-quadros.html'];
 
 function ehAdmin(perfil) {
@@ -825,17 +825,144 @@ async function api(caminho, corpo, metodo = 'POST') {
   return dados;
 }
 
-// Etapa de pagamento de uma solicitação ou cobrança: mostra o resumo (valor original,
-// cupom de desconto, desconto e valor final) e, ao confirmar, abre o Mercado Pago.
-// Devolve true se foi para o Mercado Pago e false se o cliente fechou a etapa.
-// Erros ao preparar a cobrança (ex.: 409 não liberada) são lançados para a tela que chamou.
-// O cupom é validado e o desconto calculado no servidor (/api/checkout, lib/cupons.js).
-async function irParaCheckout(corpo) {
-  let resumo = await api('checkout', { ...corpo, acao: 'resumo' });
+// ---------------------------------------------------------------------
+// Bloco "cupom + valores" da etapa de pagamento. Usado no modal (irParaCheckout) e na
+// página de pagamento da CMK (pagar.html). O cupom é validado e o desconto calculado no
+// servidor (/api/checkout, lib/cupons.js); aqui só se mostra o que o servidor devolveu.
+//   raiz: elemento que recebe o HTML · resumo: resposta do 'resumo' · aoMudar(resumo): cupom mudou o valor
+// Devolve { resumo(), atualizar(novo), mensagem(texto, tipo), foco() }.
+// ---------------------------------------------------------------------
+function blocoCupom(raiz, resumoInicial, { aoMudar = () => {}, prefixo = 'etapa-pag' } = {}) {
+  let resumo = resumoInicial;
   const alvo = { pagamento_id: resumo.pagamento_id };
   const regra = resumo.regra_cupom || null; // ex.: 10% abaixo de R$ 1.000 e 20% a partir de R$ 1.000 (servidor)
   const pct = (n) => Number(n).toLocaleString('pt-BR') + '%';
   const temFaixa = Boolean(regra && regra.valor_faixa != null && regra.percentual_faixa != null);
+  raiz.innerHTML = `
+    <form class="etapa-pag-cupom" data-form-cupom novalidate>
+      <label for="${prefixo}-codigo">Cupom de desconto</label>
+      <div class="etapa-pag-cupom-linha">
+        <input type="text" id="${prefixo}-codigo" name="codigo" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Digite o código">
+        <button type="submit" data-aplicar>Aplicar cupom</button>
+      </div>
+    </form>
+    <p class="etapa-pag-regra" data-regra hidden></p>
+    <div class="etapa-pag-aplicado" data-cupom-aplicado hidden>
+      <span>${icone('ok')}<span><strong data-cupom-titulo></strong><small data-cupom-detalhe></small></span></span>
+      <button type="button" data-remover data-cancelar>${icone('remover')} Remover cupom</button>
+    </div>
+    <p class="etapa-pag-msg" data-msg role="status" aria-live="polite"></p>
+    <dl class="etapa-pag-valores">
+      <div><dt>Valor original</dt><dd data-original></dd></div>
+      <div data-linha-desconto hidden><dt data-rotulo-desconto>Desconto</dt><dd data-desconto></dd></div>
+      <div data-total><dt>Total a pagar</dt><dd data-final></dd></div>
+    </dl>`;
+  const $ = (s) => raiz.querySelector(s);
+  const campo = $(`#${prefixo}-codigo`);
+
+  function mensagem(texto, tipo) {
+    const el = $('[data-msg]');
+    el.textContent = texto || '';
+    if (tipo) el.dataset.tipo = tipo; else delete el.dataset.tipo;
+  }
+  // Explica a regra e diz qual porcentagem vale para o valor deste serviço
+  function textoRegra() {
+    if (!regra || !resumo.aceita_cupom) return '';
+    if (!temFaixa) return `Cupom de parceria: ${pct(regra.percentual)} de desconto sobre o valor do serviço.`;
+    const acima = Number(resumo.valor_original) >= Number(regra.valor_faixa);
+    return `Cupons de parceria: ${pct(regra.percentual)} de desconto em serviços abaixo de ${brl(regra.valor_faixa)} e `
+      + `${pct(regra.percentual_faixa)} em serviços a partir de ${brl(regra.valor_faixa)}. `
+      + `Este serviço (${brl(resumo.valor_original)}) recebe ${pct(acima ? regra.percentual_faixa : regra.percentual)}.`;
+  }
+  function porQue(c) {
+    if (!temFaixa) return '';
+    const acima = Number(resumo.valor_original) >= Number(regra.valor_faixa);
+    if (acima && Number(c.percentual) === Number(regra.percentual_faixa)) return ` (serviço a partir de ${brl(regra.valor_faixa)})`;
+    if (!acima && Number(c.percentual) === Number(regra.percentual)) return ` (serviço abaixo de ${brl(regra.valor_faixa)})`;
+    return '';
+  }
+  function render() {
+    const c = resumo.cupom;
+    const regraTxt = textoRegra();
+    $('[data-regra]').textContent = regraTxt;
+    $('[data-regra]').hidden = !regraTxt;
+    $('[data-original]').textContent = brl(resumo.valor_original);
+    $('[data-final]').textContent = brl(resumo.valor_final);
+    $('[data-linha-desconto]').hidden = !c;
+    $('[data-form-cupom]').hidden = Boolean(c) || !resumo.aceita_cupom;
+    $('[data-cupom-aplicado]').hidden = !c;
+    if (c) {
+      $('[data-rotulo-desconto]').textContent = `Desconto do cupom ${c.codigo} (${pct(c.percentual)})`;
+      $('[data-desconto]').textContent = '− ' + brl(resumo.desconto);
+      $('[data-cupom-titulo]').textContent = 'Cupom ' + c.codigo + ' aplicado';
+      $('[data-cupom-detalhe]').textContent = `${pct(c.percentual)} de desconto${porQue(c)}: − ${brl(resumo.desconto)}`;
+    }
+  }
+  function atualizar(novo) {
+    const mudou = Number(novo.valor_final) !== Number(resumo.valor_final);
+    resumo = { ...resumo, ...novo };
+    render();
+    if (mudou) aoMudar(resumo);
+  }
+
+  $('[data-form-cupom]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const codigo = campo.value.trim();
+    if (!codigo) { mensagem('Digite o código do cupom.', 'erro'); campo.focus(); return; }
+    const btn = $('[data-aplicar]');
+    ocupado(btn, true, 'Aplicando...');
+    try {
+      const r = await api('checkout', { ...alvo, acao: 'aplicar_cupom', codigo });
+      campo.value = '';
+      atualizar(r);
+      mensagem(r.aviso || 'Cupom aplicado com sucesso!', 'ok');
+      $('[data-remover]').focus();
+    } catch (err) {
+      mensagem(err.message, 'erro');
+      campo.focus();
+    }
+    ocupado(btn, false);
+  });
+
+  $('[data-remover]').addEventListener('click', async () => {
+    const btn = $('[data-remover]');
+    ocupado(btn, true, 'Removendo...');
+    try {
+      const r = await api('checkout', { ...alvo, acao: 'remover_cupom' });
+      atualizar(r);
+      mensagem(r.aviso || 'Cupom removido.', 'ok');
+      campo.focus();
+    } catch (err) {
+      mensagem(err.message, 'erro');
+    }
+    ocupado(btn, false);
+  });
+
+  render();
+  // aviso_tipo 'ok': o cupom do site foi aplicado sozinho (sql/40)
+  if (resumo.aviso) mensagem(resumo.aviso, resumo.aviso_tipo === 'ok' ? 'ok' : 'erro');
+  return {
+    resumo: () => resumo,
+    atualizar,
+    mensagem,
+    campoAtivo: () => !(resumo.cupom || !resumo.aceita_cupom),
+    focarCampo: () => campo.focus()
+  };
+}
+
+// Etapa de pagamento de uma solicitação ou cobrança.
+// Com o pagamento na plataforma ligado (MP_PUBLIC_KEY), leva para a página de pagamento da CMK
+// (pagar.html: resumo, cupom e Pix/cartão/boleto sem sair da plataforma).
+// Sem ele, abre o modal com o resumo e o cupom e, ao confirmar, vai para o site do Mercado Pago.
+// Devolve true se seguiu para o pagamento e false se o cliente fechou a etapa.
+// Erros ao preparar a cobrança (ex.: 409 não liberada) são lançados para a tela que chamou.
+async function irParaCheckout(corpo) {
+  const resumoInicial = await api('checkout', { ...corpo, acao: 'resumo' });
+  if (resumoInicial.pagar_na_plataforma && CFG.mpPublicKey) {
+    window.location.href = 'pagar.html?pagamento=' + encodeURIComponent(resumoInicial.pagamento_id);
+    return true;
+  }
+  const alvo = { pagamento_id: resumoInicial.pagamento_id };
   return new Promise((resolver, rejeitar) => {
     const voltaFoco = document.activeElement;
     const dlg = document.createElement('dialog');
@@ -845,25 +972,8 @@ async function irParaCheckout(corpo) {
       <header><h2 id="etapa-pag-titulo">Pagamento</h2>
         <button type="button" data-fechar aria-label="Fechar">${icone('fechar')}</button></header>
       <div class="gaveta-corpo">
-        <p class="etapa-pag-descricao" data-descricao></p>
-        <form class="etapa-pag-cupom" data-form-cupom novalidate>
-          <label for="etapa-pag-codigo">Cupom de desconto</label>
-          <div class="etapa-pag-cupom-linha">
-            <input type="text" id="etapa-pag-codigo" name="codigo" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Digite o código">
-            <button type="submit" data-aplicar>Aplicar cupom</button>
-          </div>
-        </form>
-        <p class="etapa-pag-regra" data-regra hidden></p>
-        <div class="etapa-pag-aplicado" data-cupom-aplicado hidden>
-          <span>${icone('ok')}<span><strong data-cupom-titulo></strong><small data-cupom-detalhe></small></span></span>
-          <button type="button" data-remover data-cancelar>${icone('remover')} Remover cupom</button>
-        </div>
-        <p class="etapa-pag-msg" data-msg role="status" aria-live="polite"></p>
-        <dl class="etapa-pag-valores">
-          <div><dt>Valor original</dt><dd data-original></dd></div>
-          <div data-linha-desconto hidden><dt data-rotulo-desconto>Desconto</dt><dd data-desconto></dd></div>
-          <div data-total><dt>Total a pagar</dt><dd data-final></dd></div>
-        </dl>
+        <p class="etapa-pag-descricao">${esc(resumoInicial.descricao || '')}</p>
+        <div class="etapa-pag-bloco" data-bloco-cupom></div>
         <p class="nota">Você escolhe Pix, cartão ou boleto na próxima tela, no Mercado Pago.</p>
       </div>
       <footer class="gaveta-rodape">
@@ -873,83 +983,10 @@ async function irParaCheckout(corpo) {
     document.body.appendChild(dlg);
 
     const $ = (s) => dlg.querySelector(s);
-    const campo = $('#etapa-pag-codigo');
+    const bloco = blocoCupom($('[data-bloco-cupom]'), resumoInicial);
     let foiPago = false;
     let erroFinal = null;
-
-    function mensagem(texto, tipo) {
-      const el = $('[data-msg]');
-      el.textContent = texto || '';
-      if (tipo) el.dataset.tipo = tipo; else delete el.dataset.tipo;
-    }
-    // Explica a regra e diz qual porcentagem vale para o valor deste serviço
-    function textoRegra() {
-      if (!regra || !resumo.aceita_cupom) return '';
-      if (!temFaixa) return `Cupom de parceria: ${pct(regra.percentual)} de desconto sobre o valor do serviço.`;
-      const acima = Number(resumo.valor_original) >= Number(regra.valor_faixa);
-      return `Cupons de parceria: ${pct(regra.percentual)} de desconto em serviços abaixo de ${brl(regra.valor_faixa)} e `
-        + `${pct(regra.percentual_faixa)} em serviços a partir de ${brl(regra.valor_faixa)}. `
-        + `Este serviço (${brl(resumo.valor_original)}) recebe ${pct(acima ? regra.percentual_faixa : regra.percentual)}.`;
-    }
-    function porQue(c) {
-      if (!temFaixa) return '';
-      const acima = Number(resumo.valor_original) >= Number(regra.valor_faixa);
-      if (acima && Number(c.percentual) === Number(regra.percentual_faixa)) return ` (serviço a partir de ${brl(regra.valor_faixa)})`;
-      if (!acima && Number(c.percentual) === Number(regra.percentual)) return ` (serviço abaixo de ${brl(regra.valor_faixa)})`;
-      return '';
-    }
-    function render() {
-      const c = resumo.cupom;
-      const regraTxt = textoRegra();
-      $('[data-regra]').textContent = regraTxt;
-      $('[data-regra]').hidden = !regraTxt;
-      $('[data-descricao]').textContent = resumo.descricao || '';
-      $('[data-original]').textContent = brl(resumo.valor_original);
-      $('[data-final]').textContent = brl(resumo.valor_final);
-      $('[data-linha-desconto]').hidden = !c;
-      $('[data-form-cupom]').hidden = Boolean(c) || !resumo.aceita_cupom;
-      $('[data-cupom-aplicado]').hidden = !c;
-      if (c) {
-        $('[data-rotulo-desconto]').textContent = `Desconto do cupom ${c.codigo} (${pct(c.percentual)})`;
-        $('[data-desconto]').textContent = '− ' + brl(resumo.desconto);
-        $('[data-cupom-titulo]').textContent = 'Cupom ' + c.codigo + ' aplicado';
-        $('[data-cupom-detalhe]').textContent = `${pct(c.percentual)} de desconto${porQue(c)}: − ${brl(resumo.desconto)}`;
-      }
-    }
     function fechar() { dlg.close(); }
-
-    $('[data-form-cupom]').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const codigo = campo.value.trim();
-      if (!codigo) { mensagem('Digite o código do cupom.', 'erro'); campo.focus(); return; }
-      const btn = $('[data-aplicar]');
-      ocupado(btn, true, 'Aplicando...');
-      try {
-        resumo = await api('checkout', { ...alvo, acao: 'aplicar_cupom', codigo });
-        campo.value = '';
-        render();
-        mensagem(resumo.aviso || 'Cupom aplicado com sucesso!', 'ok');
-        $('[data-remover]').focus();
-      } catch (err) {
-        mensagem(err.message, 'erro');
-        campo.focus();
-      }
-      ocupado(btn, false);
-    });
-
-    $('[data-remover]').addEventListener('click', async () => {
-      const btn = $('[data-remover]');
-      ocupado(btn, true, 'Removendo...');
-      try {
-        resumo = await api('checkout', { ...alvo, acao: 'remover_cupom' });
-        render();
-        mensagem(resumo.aviso || 'Cupom removido.', 'ok');
-        campo.focus();
-      } catch (err) {
-        mensagem(err.message, 'erro');
-      }
-      ocupado(btn, false);
-    });
 
     $('[data-confirmar]').addEventListener('click', async () => {
       const btn = $('[data-confirmar]');
@@ -964,9 +1001,8 @@ async function irParaCheckout(corpo) {
         ocupado(btn, false);
         if (err.dados && err.dados.codigo === 'cupom_alterado') {
           // o admin desativou/mudou o cupom: mostra o valor novo e o cliente confirma de novo
-          resumo = err.dados;
-          render();
-          mensagem(err.message, 'erro');
+          bloco.atualizar(err.dados);
+          bloco.mensagem(err.message, 'erro');
           return;
         }
         erroFinal = err;
@@ -983,11 +1019,8 @@ async function irParaCheckout(corpo) {
       resolver(foiPago);
     });
 
-    render();
-    // aviso_tipo 'ok': o cupom do site foi aplicado sozinho (sql/40)
-    if (resumo.aviso) mensagem(resumo.aviso, resumo.aviso_tipo === 'ok' ? 'ok' : 'erro');
     dlg.showModal();
-    (resumo.cupom || !resumo.aceita_cupom ? $('[data-confirmar]') : campo).focus();
+    if (bloco.campoAtivo()) bloco.focarCampo(); else $('[data-confirmar]').focus();
   });
 }
 
@@ -1057,6 +1090,7 @@ function montarMenu(perfil) {
   let atual = paginaAtual();
   if (atual === 'projeto.html') atual = admin ? 'admin-projetos.html' : 'projetos.html';
   if (atual === 'admin-solicitacao.html') atual = 'admin.html';
+  if (atual === 'pagar.html') atual = 'pagamentos.html';
   const corrente = (href) => (href === atual ? ' aria-current="page"' : '');
   const link = (i) => `<a href="${esc(i.href)}"${corrente(i.href)} title="${esc(i.texto)}">${icone(i.icone)}<span data-rotulo>${esc(i.texto)}</span>${i.contador ? `<span class="menu-contador" id="${i.contador}" hidden></span>` : ''}</a>`;
   const externo = (i) => (i.externo ? ' target="_blank" rel="noopener"' : '');
@@ -1167,11 +1201,16 @@ async function problemasPagamentoAbertos() {
   const vistos = new Set();
   return (data || []).filter((e) => { const k = (e.mp_payment_id || e.id) + ':' + e.resultado; if (vistos.has(k)) return false; vistos.add(k); return true; });
 }
+// Pedidos de reembolso esperando decisão da CMK (sql/42). Sem a tabela: 0.
+async function reembolsosParaDecidir() {
+  const { data, error } = await db.from('reembolsos').select('id').in('status', ['solicitado', 'em_analise']).limit(200);
+  return error ? 0 : (data || []).length;
+}
 async function contarProblemasPagamento() {
-  const lista = await problemasPagamentoAbertos();
-  const n = lista ? lista.length : 0;
+  const [lista, reembolsos] = await Promise.all([problemasPagamentoAbertos(), reembolsosParaDecidir()]);
+  const n = (lista ? lista.length : 0) + reembolsos;
   const cont = document.getElementById('menu-cont-pagamentos');
-  if (cont) { cont.hidden = !n; cont.textContent = n > 99 ? '99+' : String(n); cont.setAttribute('aria-label', n + ' pagamento(s) para revisar'); }
+  if (cont) { cont.hidden = !n; cont.textContent = n > 99 ? '99+' : String(n); cont.setAttribute('aria-label', n + ' pagamento(s) ou reembolso(s) para revisar'); }
 }
 
 // Mensagens não lidas (menu lateral, menu inferior e folha "Mais"). A tela de mensagens

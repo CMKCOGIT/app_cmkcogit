@@ -28,6 +28,7 @@ const PAGINAS = {
   'projetos.html': ['Meus projetos | CMKCOGIT', 'Acompanhe as etapas e entregas dos seus projetos com a CMKCOGIT.', 'noindex'],
   'projeto.html': ['Projeto | CMKCOGIT', 'Detalhes, etapas e entregas do seu projeto com a CMKCOGIT.', 'noindex'],
   'pagamentos.html': ['Pagamentos | CMKCOGIT', 'Pagamentos e cobranças dos seus projetos com a CMKCOGIT.', 'noindex'],
+  'pagar.html': ['Pagamento | CMKCOGIT', 'Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.', 'noindex, nofollow'],
   'funcionalidades.html': ['Adquirir nova funcionalidade | CMKCOGIT', 'Adicione novas funcionalidades ao seu projeto com a CMKCOGIT.', 'noindex'],
   'jornada.html': ['Jornada MVP | CMKCOGIT', 'Estruture o seu produto digital em módulos e receba o escopo e o orçamento do MVP.', 'noindex'],
   'mensagens.html': ['Mensagens | CMKCOGIT', 'Converse com a equipe CMKCOGIT sobre os seus projetos.', 'noindex'],

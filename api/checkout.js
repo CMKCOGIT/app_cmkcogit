@@ -5,18 +5,23 @@
 //   'resumo'        etapa de pagamento: valor original, cupom, desconto e valor final
 //   'aplicar_cupom' { codigo }: valida o cupom no banco e grava o desconto na cobrança
 //   'remover_cupom' tira o cupom da cobrança (volta ao valor original)
+//   'pagar_plataforma' { tipo, dados, chave }: pagamento DENTRO da plataforma (pagar.html). O
+//                   formulário do Mercado Pago (Payment Brick) devolve os dados (cartão vira token
+//                   no navegador) e aqui o pagamento é criado em POST /v1/payments. Devolve o status
+//                   e, para Pix/boleto, o QR Code ou o boleto para a tela da CMK mostrar.
+// O 'resumo' também devolve em_andamento: Pix/boleto já gerado e ainda não pago (a tela mostra de novo).
 // Solicitação que veio do site com cupom (sql/40): o cupom é aplicado sozinho na cobrança (na criação e,
 // enquanto ela estiver sem cupom, a cada abertura), até o cliente remover (sql/41).
 // O VALOR SEMPRE vem do banco, nunca do navegador. Cupons: lib/cupons.js (sql/36).
 // (As ações de cupom ficam aqui porque o plano Hobby da Vercel aceita só 12 arquivos em api/.)
 import { criarDb } from '../lib/supabase.js';
 import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarErro, UUID, urlApp, urlPublica } from '../lib/http.js';
-import { criarPreferencia, linkDaPreferencia } from '../lib/mercadopago.js';
+import { criarPreferencia, linkDaPreferencia, ErroPagamento, montarPagamento, criarPagamento, cancelarPagamentoMp, dadosParaCliente, buscarPagamento, aplicarNoBanco, buscarPorReferencia } from '../lib/mercadopago.js';
 import { texto } from '../lib/selecao.js';
 import { blackVencida } from '../lib/black-config.js';
 import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca, regraDosCupons, aplicarCupomDoSite } from '../lib/cupons.js';
 
-const ACOES = ['pagar', 'resumo', 'aplicar_cupom', 'remover_cupom'];
+const ACOES = ['pagar', 'resumo', 'aplicar_cupom', 'remover_cupom', 'pagar_plataforma'];
 
 const PRAZO_BLACK = 'O prazo para pagar com o preço da Black da Cogit terminou. Fale com a equipe pela plataforma para refazer o orçamento.';
 
@@ -42,7 +47,7 @@ export default async function handler(req, res) {
   }
 
   let corpo;
-  try { corpo = await lerCorpo(req, 2000); } catch { return erro(res, 400, 'Requisição inválida.'); }
+  try { corpo = await lerCorpo(req, 8000); } catch { return erro(res, 400, 'Requisição inválida.'); }
   const acao = corpo.acao == null ? 'pagar' : corpo.acao;
   if (!ACOES.includes(acao)) return erro(res, 400, 'Ação inválida.');
 
@@ -82,11 +87,13 @@ export default async function handler(req, res) {
     // ---- cupom de desconto (etapa de pagamento) ----
     if (acao === 'aplicar_cupom') {
       pag = await aplicarCupom(db, pag, corpo.codigo);
+      await descartarPendente(db, pag); // Pix/boleto gerado com o valor antigo deixa de valer
       return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom ' + pag.cupom_codigo + ' aplicado com sucesso!' });
     }
     if (acao === 'remover_cupom') {
       const removido = pag.cupom_id;
       pag = await removerCupom(db, pag);
+      await descartarPendente(db, pag);
       // o cliente tirou o cupom que veio do site: ele não volta sozinho (sql/41)
       if (sol && sol.cupom_codigo && !sol.cupom_removido_em && removido && removido === sol.cupom_id) {
         await db.atualizar('solicitacoes', { id: 'eq.' + sol.id }, { cupom_removido_em: new Date().toISOString() });
@@ -99,7 +106,12 @@ export default async function handler(req, res) {
     if (acao === 'resumo') {
       // regra dos cupons (10% / 20% pela faixa de valor) para a tela explicar antes de o cliente digitar
       const aviso = conferido.aviso || doSite.aviso;
-      return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso, aviso_tipo: conferido.aviso ? 'erro' : doSite.tipo || null, regra_cupom: await regraDosCupons(db) });
+      const emAndamento = await pendenteNoMp(db, pag);
+      return json(res, 200, {
+        ok: true, ...resumoCobranca(pag), aviso, aviso_tipo: conferido.aviso ? 'erro' : doSite.tipo || null, regra_cupom: await regraDosCupons(db),
+        em_andamento: emAndamento ? dadosParaCliente(emAndamento) : null,
+        pagar_na_plataforma: Boolean(process.env.MP_PUBLIC_KEY)
+      });
     }
     if (conferido.aviso) {
       // o valor mudou: o cliente confere antes de ir para o Mercado Pago
@@ -108,6 +120,8 @@ export default async function handler(req, res) {
 
     // Black: o link vence junto com o prazo de pagamento do pedido (e nunca depois das 72 h de sempre)
     const prazoBlack = sol && sol.promo && sol.promo_aplicada !== false && sol.promo_pagar_ate ? Date.parse(sol.promo_pagar_ate) : null;
+
+    if (acao === 'pagar_plataforma') return await pagarNaPlataforma(res, db, { pag, corpo, usuario, perfil, documento, prazoBlack });
     const venceEm = Math.min(Date.now() + VALIDADE_LINK_MS, prazoBlack || Infinity);
 
     // link já criado para este valor e ainda dentro da validade: reaproveita
@@ -157,7 +171,10 @@ export default async function handler(req, res) {
     await db.atualizar('pagamentos', { id: 'eq.' + pag.id }, { link_pagamento: link, mp_preference_id: String(pref.id), link_criado_em: new Date().toISOString() });
     return json(res, 200, { ok: true, url: link, pagamento_id: pag.id });
   } catch (e) {
-    if (e instanceof ErroCupom) return json(res, e.status, { ok: false, codigo: e.codigo, erro: e.message });
+    if (e instanceof ErroCupom || e instanceof ErroPagamento) {
+      if (e.detalhe) registrarErro('checkout:mp', e.detalhe);
+      return json(res, e.status, { ok: false, codigo: e.codigo, erro: e.message });
+    }
     registrarErro('checkout', e);
     return erro(res, 502, 'Não foi possível abrir o pagamento agora. Tente novamente em instantes.');
   }
@@ -202,4 +219,65 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
   // cupom digitado no "Monte sua solução" do site: aplica só agora, na criação da cobrança
   // (se o cliente remover na etapa de pagamento, não volta sozinho)
   return aplicarCupomDoSite(db, novo, s);
+}
+
+// ---------------------------------------------------------------------
+// Pagamento dentro da plataforma (pagar.html + Payment Brick do Mercado Pago)
+// ---------------------------------------------------------------------
+const PENDENTES = ['pending', 'in_process', 'authorized'];
+
+// Pix/boleto/cartão em análise já criado para esta cobrança e ainda não pago (ou null)
+async function pendenteNoMp(db, pag) {
+  if (!pag || pag.status !== 'pendente' || !PENDENTES.includes(pag.mp_ultimo_status) || !pag.mp_ultimo_payment_id) return null;
+  let mp;
+  try { mp = await buscarPagamento(pag.mp_ultimo_payment_id); } catch (e) { registrarErro('checkout:pendente', e); return null; }
+  if (!mp || String(mp.external_reference) !== pag.id || !PENDENTES.includes(mp.status)) return null;
+  const vencido = mp.date_of_expiration && Date.parse(mp.date_of_expiration) < Date.now();
+  // gerado com outro valor (cupom, valor mudou) ou vencido: não vale mais
+  if (vencido || Math.round(Number(mp.transaction_amount) * 100) !== Math.round(Number(pag.valor) * 100)) {
+    if (!vencido) await cancelarPagamentoMp(mp.id).catch(() => null);
+    return null;
+  }
+  return mp;
+}
+
+// cancela no Mercado Pago o Pix/boleto em aberto desta cobrança (o cliente mudou o valor ou a forma)
+async function descartarPendente(db, pag) {
+  if (!pag || !PENDENTES.includes(pag.mp_ultimo_status) || !pag.mp_ultimo_payment_id) return;
+  try {
+    const mp = await buscarPagamento(pag.mp_ultimo_payment_id);
+    if (mp && mp.status === 'pending' && ['bank_transfer', 'ticket'].includes(mp.payment_type_id)) await cancelarPagamentoMp(mp.id);
+  } catch (e) {
+    registrarErro('checkout:descartar', e);
+  }
+}
+
+async function pagarNaPlataforma(res, db, { pag, corpo, usuario, perfil, documento, prazoBlack }) {
+  if (!process.env.MP_PUBLIC_KEY) return erro(res, 409, 'O pagamento na plataforma não está disponível. Use "Pagar pelo site do Mercado Pago".');
+  if (typeof corpo.chave !== 'string' || !UUID.test(corpo.chave)) return erro(res, 400, 'Requisição inválida.');
+  if (prazoBlack && prazoBlack <= Date.now()) return erro(res, 409, PRAZO_BLACK);
+
+  // já existe um pagamento aprovado (ex.: aba antiga): confirma em vez de cobrar de novo
+  const aprovado = (await buscarPorReferencia(pag.id)).find((p) => p.status === 'approved');
+  if (aprovado) {
+    const resultado = await aplicarNoBanco(db, pag.id, aprovado, 'verificacao');
+    return json(res, 200, { ok: true, ...dadosParaCliente(aprovado), resultado, pagamento_id: pag.id });
+  }
+  // cartão em análise: espera a resposta do Mercado Pago antes de outra tentativa
+  const anterior = await pendenteNoMp(db, pag);
+  if (anterior && anterior.status === 'in_process') {
+    return json(res, 409, { ok: false, codigo: 'pagamento_em_analise', erro: 'Já existe um pagamento desta cobrança em análise no Mercado Pago. Aguarde a resposta antes de tentar de novo.' });
+  }
+  if (anterior) await cancelarPagamentoMp(anterior.id).catch(() => null); // trocou de forma: o Pix/boleto anterior deixa de valer
+
+  const publica = urlPublica();
+  const corpoMp = montarPagamento({
+    pag, tipo: corpo.tipo, dados: corpo.dados, email: usuario.email, nome: perfil.nome, documento,
+    notificacao: publica ? publica + '/api/mp-webhook?source_news=webhooks' : null,
+    venceEm: prazoBlack
+  });
+  const mp = await criarPagamento(corpoMp, 'cmk-pay-' + pag.id + '-' + corpo.chave);
+  // mesmo caminho do webhook: o banco decide (valor, aprovação da CMK, duplicidade)
+  const resultado = await aplicarNoBanco(db, pag.id, mp, 'plataforma');
+  return json(res, 200, { ok: true, ...dadosParaCliente(mp), resultado, pagamento_id: pag.id });
 }

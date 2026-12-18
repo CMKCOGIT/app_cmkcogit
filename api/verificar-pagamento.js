@@ -3,11 +3,16 @@
 // Consulta o pagamento DIRETO na API do Mercado Pago e aplica no banco.
 // É chamado quando o cliente volta do checkout e pelo botão "Já paguei — verificar".
 // Funciona mesmo sem webhook (ex.: testando no seu computador, sem endereço público).
+//   ?rota=reembolso -> pedidos de reembolso (lib/reembolsos.js). O vercel.json reescreve
+//   /api/reembolso para cá: o plano Hobby da Vercel aceita só 12 arquivos em api/.
 import { criarDb } from '../lib/supabase.js';
 import { json, erro, lerCorpo, exigirUsuario, registrarErro, UUID } from '../lib/http.js';
 import { buscarPagamento, buscarPorReferencia, tentativaRelevante, aplicarNoBanco } from '../lib/mercadopago.js';
+import reembolso from '../lib/reembolsos.js';
 
 export default async function handler(req, res) {
+  const rota = (req.query && req.query.rota) || new URL(req.url || '/', 'http://x').searchParams.get('rota');
+  if (rota === 'reembolso') return reembolso(req, res);
   if (req.method !== 'POST') return erro(res, 405, 'Método não permitido.');
 
   let db;

@@ -66,7 +66,13 @@ const servidor = http.createServer(async (req, res) => {
   });
 
   const r = reescritas.find((x) => x.source === pathname);
-  if (r) pathname = r.destination;
+  let extras = {};
+  if (r) {
+    // destino com parâmetros (ex.: /api/verificar-pagamento?rota=reembolso), como na Vercel
+    const destino = new URL(r.destination, 'http://localhost');
+    pathname = destino.pathname;
+    extras = Object.fromEntries(destino.searchParams);
+  }
 
   try {
     // ---- funções /api/<nome> ----
@@ -74,7 +80,7 @@ const servidor = http.createServer(async (req, res) => {
     if (api) {
       const fn = await carregarFuncao(api[1]);
       if (!fn) { res.statusCode = 404; return res.end('Função não encontrada'); }
-      req.query = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams);
+      req.query = { ...Object.fromEntries(new URL(req.url, 'http://localhost').searchParams), ...extras };
       return await fn(req, res);
     }
 

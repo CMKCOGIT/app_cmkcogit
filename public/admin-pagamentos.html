@@ -34,6 +34,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
   <link rel="stylesheet" href="/css/plataforma.css?v=565fa07c23">
+  <link rel="stylesheet" href="/css/pagar.css?v=3c27ea977f">
   <link rel="stylesheet" href="/css/identidade.css?v=e5597eeeb4">
   <link rel="stylesheet" href="/css/assistente.css?v=d8513037c9">
 </head>
@@ -57,6 +58,12 @@
       <ul id="resumo-pagamentos" class="kpis" data-livre>
         <li class="kpi" data-esqueleto data-destaque></li><li class="kpi" data-esqueleto></li><li class="kpi" data-esqueleto></li><li class="kpi" data-esqueleto></li>
       </ul>
+    </section>
+
+    <section id="secao-reembolsos" class="caixa-reembolsos" aria-labelledby="titulo-reembolsos" hidden>
+      <div class="secao-topo"><h2 id="titulo-reembolsos"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#recarregar"></use></svg> Pedidos de reembolso</h2></div>
+      <p class="nota">O cliente pediu o dinheiro de volta. Analise e decida até a data indicada. <strong>Aprovar e estornar</strong> devolve o valor total pelo Mercado Pago na mesma forma de pagamento (estorno parcial: faça no painel do Mercado Pago). <strong>Recusar</strong> pede uma explicação, que o cliente recebe.</p>
+      <ul id="lista-reembolsos" class="lista-reembolsos" data-livre></ul>
     </section>
 
     <section id="secao-problemas" class="caixa-problemas" aria-labelledby="titulo-problemas" hidden>
@@ -147,8 +154,8 @@
   </main>
   <script src="js/vendor/supabase-2.45.4.min.js"></script>
   <script src="/config.js"></script>
-  <script src="js/app.js?v=a8f6b75533"></script>
+  <script src="js/app.js?v=4e6d35bfd4"></script>
   <script src="js/assistente.js?v=cb25ae8335"></script>
-  <script src="js/admin-pagamentos.js?v=ba9410652b"></script>
+  <script src="js/admin-pagamentos.js?v=50dc81f43f"></script>
 </body>
 </html>

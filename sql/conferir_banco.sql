@@ -135,7 +135,13 @@ with item(arquivo, o_que, nome) as (values
   ('40_cupom_do_site', 'coluna', 'solicitacoes.cupom_codigo'),
   ('40_cupom_do_site', 'restrição', 'solicitacoes_cupom_codigo_check'),
   ('40_cupom_do_site', 'gatilho', 'trg_cupom_renomeado_solicitacoes'),
-  ('41_cupom_do_site_removido', 'coluna', 'solicitacoes.cupom_removido_em')
+  ('41_cupom_do_site_removido', 'coluna', 'solicitacoes.cupom_removido_em'),
+  -- 42 reembolsos
+  ('42_reembolsos', 'tabela', 'reembolsos'),
+  ('42_reembolsos', 'índice', 'uq_reembolso_aberto'),
+  ('42_reembolsos', 'política', 'reembolsos_select'),
+  ('42_reembolsos', 'gatilho', 'trg_notificar_reembolso'),
+  ('42_reembolsos', 'gatilho', 'trg_fechar_reembolso_estornado')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,
