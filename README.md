@@ -47,6 +47,7 @@ cmkcogit.com.br  ──"Continuar na plataforma"──►  app.cmkcogit.com.br/c
 | `inicio.html` | cliente | Botão "Montar nova solução", resumo, atualizações dos projetos (notificações), próximo passo, dicas de funcionalidades com preço (e faixa de oferta no topo) e suporte |
 | `continuar.html` | cliente | Minhas solicitações: recebe a solução do site, pagar ou aguardar validação |
 | `pagamentos.html` | cliente | Cobranças, pagar, "Já paguei — verificar" |
+| `pagar.html?pagamento=...` | cliente | **Página de pagamento da CMK**: resumo do pedido, cupom e o formulário do Mercado Pago (Pix, cartão até 12x, débito e boleto) dentro da plataforma. Mostra o QR Code/copia e cola do Pix e o boleto com a cara da CMK e confirma sozinha. Sem `MP_PUBLIC_KEY`, o pagamento segue pelo site do Mercado Pago (Checkout Pro), como antes |
 | `projetos.html` | cliente | Sites/soluções adquiridos com % de progresso, previsão de entrega e atalho para o repositório |
 | `projeto.html?id=...` | cliente/admin | Tudo sobre o produto: etapas, prazo, domínio, pendências, repositório, funcionalidades, pagamentos. Admin avança etapa, muda status/previsão/domínio e cria pendências |
 | `projeto.html?id=...#repositorio` | cliente/admin | Repositório do projeto: a equipe envia código e entregas, o cliente envia documentação (até 50 MB por arquivo); cada lado é avisado |
@@ -196,6 +197,10 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
 22. Rode `41_cupom_do_site_removido.sql` **antes** de publicar a versão em que o cupom do site **volta sozinho** à
    cobrança: cria `cupom_removido_em` em `solicitacoes` (quando o cliente tira o cupom do site no pagamento).
 
+23. Rode `42_reembolsos.sql` **antes** de publicar a versão com o botão **Pedir reembolso** (veja "Página de pagamento
+   da CMK e reembolso" mais abaixo): cria a tabela `reembolsos` (protocolo REE-2026-0001), os avisos no sino e o gatilho
+   que fecha o pedido quando a cobrança é estornada.
+
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
 
@@ -220,6 +225,11 @@ Se mudar um preço no site (`js/data.js`), mude também em `sql/02_catalogo.sql`
 > completo até "Pago", use o cartão com `APRO`.
 
 As chaves que foram coladas em conversas anteriores devem ser **trocadas** antes de ir para produção.
+
+**Pagamento dentro da plataforma (pagar.html):** na mesma aplicação, em **Credenciais**, copie também a
+**Public Key** (começa com `APP_USR-`, ou `TEST-` nas credenciais antigas de teste) para `MP_PUBLIC_KEY`. Ela é pública
+(vai para o navegador pelo `/config.js`) e liga o formulário do Mercado Pago na página da CMK. Use a Public Key **da
+mesma conta** do `MP_ACCESS_TOKEN`. Sem ela, tudo continua pelo Checkout Pro.
 
 ## 3. Rodar no seu computador
 
@@ -446,3 +456,60 @@ A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histór
   Renomear o cupom atualiza o nome na solicitação (gatilho).
 - **Admin:** cadastrar (código, %, faixa "a partir de R$" com o % dela, e descrição), editar o cupom (nome, desconto e faixa), ativar/desativar e excluir; a lista mostra quantas cobranças
   pagas usaram cada cupom e o total de desconto. As cobranças com cupom mostram o código e o desconto na tabela.
+
+## Página de pagamento da CMK e reembolso
+
+### Pagamento na página da CMK (pagar.html)
+
+Antes o cliente era levado para o site do Mercado Pago. Agora, com `MP_PUBLIC_KEY` configurada, "Pagar" abre
+`pagar.html`, com a identidade da CMK: resumo do pedido e cupom à direita e, no meio, o **Payment Brick** do Mercado
+Pago (formulário oficial, carregado de `sdk.mercadopago.com`) com Pix, cartão de crédito (até 12x), débito e boleto.
+
+- **Segurança:** os dados do cartão são digitados em campos do próprio Mercado Pago e viram um *token*: nem a página da
+  CMK nem o servidor veem o número do cartão. O servidor (`/api/checkout`, ação `pagar_plataforma`) cria o pagamento em
+  `POST /v1/payments` com o **valor do banco** (o do navegador só é conferido; diferente = recusado) e chave de
+  idempotência (clique duplo não cobra duas vezes). A confirmação passa pelo mesmo `aplicar_pagamento_mp` de sempre
+  (aprovação da CMK, valor, duplicidade).
+- **Pix:** a página mostra o QR Code e o copia e cola, vale 1 hora e confirma sozinha (consulta o Mercado Pago a cada
+  poucos segundos). Reabriu a página? O mesmo Pix aparece de novo. Mudou o valor (cupom) ou escolheu outra forma? O Pix
+  anterior é **cancelado** no Mercado Pago, para não ficar um QR Code antigo pagável.
+- **Boleto:** linha digitável com "Copiar" e o botão "Abrir boleto" (pede nome e endereço com CEP, exigência do boleto
+  registrado).
+- **Cartão recusado:** a página explica o motivo (limite, dados errados, banco pediu autorização...) e deixa tentar de novo.
+- **Plano B:** o botão "Pagar pelo site do Mercado Pago" continua na página (Checkout Pro), e é usado sozinho quando a
+  Public Key não está configurada ou o formulário não carrega (ex.: bloqueador de anúncios).
+- O `vercel.json` libera no CSP os domínios do Mercado Pago (`sdk.mercadopago.com`, `*.mercadopago.com`,
+  `*.mercadolibre.com`, `*.mlstatic.com`). Se o formulário não aparecer em produção, abra o console do navegador e veja
+  se algum domínio foi bloqueado pelo CSP.
+
+**Teste:** com as credenciais de teste (Access Token + Public Key da conta vendedora de teste), pague uma cobrança com o
+cartão de teste (nome `APRO` aprova, `OTHE` recusa) e gere um Pix (fica pendente no teste, mas o QR Code aparece).
+
+### Reembolso (sql/42)
+
+**Cliente (Pagamentos):** em toda cobrança paga aparece **Pedir reembolso**. O cliente escolhe o motivo (desisti, o
+serviço não atendeu, atraso, cobrança duplicada, valor errado ou outro, que exige explicação) e vê, antes de enviar,
+o que acontece depois:
+
+1. envia o pedido e recebe um **protocolo** (REE-2026-0001);
+2. a CMK responde em até **5 dias úteis** (a data aparece na tela, no sino e no e-mail);
+3. se estiver tudo certo, o **Mercado Pago estorna** na mesma forma de pagamento: Pix normalmente no mesmo dia; cartão
+   de crédito em até 2 faturas; débito em até 10 dias úteis; boleto/saldo na conta do Mercado Pago em até 2 dias úteis.
+
+A situação aparece na linha da cobrança ("Reembolso solicitado · resposta até 25/12", "Estornado"...), com "ver pedido"
+e "cancelar pedido" enquanto a análise não terminou. Um pedido em aberto por cobrança; até **180 dias** depois do
+pagamento (limite do Mercado Pago para estorno).
+
+**Equipe (admin → Pagamentos → Pedidos de reembolso):** lista os pedidos em aberto, com o prazo (vencido em vermelho),
+cliente, motivo e o nº do Mercado Pago. Ações: **Iniciar análise**, **Aprovar e estornar** (estorno **total** pela API
+do Mercado Pago, `POST /v1/payments/{id}/refunds`; a cobrança vira "Reembolsada") e **Recusar** (exige uma explicação,
+que o cliente recebe). O contador do menu Pagamentos soma os pedidos esperando decisão. Pedido novo também chega por
+e-mail para contato@cmkcogit.com.br (Resend), e o cliente recebe e-mail com a decisão. Estorno parcial: faça no painel
+do Mercado Pago. Estorno feito direto no painel do Mercado Pago também fecha o pedido (gatilho no banco).
+
+**Ajustar prazos, motivos e textos:** `POLITICA` em `lib/reembolsos.js` (a tela do cliente lê de lá). Os prazos de
+devolução por forma de pagamento são do Mercado Pago e dos bancos; confira na central de ajuda do Mercado Pago antes de
+divulgar e ajuste o texto se mudarem.
+
+**Rota:** `/api/reembolso` (o `vercel.json` reescreve para `/api/verificar-pagamento?rota=reembolso`, por causa do
+limite de 12 funções do plano Hobby da Vercel).

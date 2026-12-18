@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Pagamento | CMKCOGIT</title>
+  <!-- seo -->
+  <meta name="description" content="Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pagamento | CMKCOGIT">
+  <meta property="og:description" content="Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.">
+  <meta property="og:url" content="https://app.cmkcogit.com.br/pagar.html">
+  <meta property="og:site_name" content="CMKCOGIT">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:image" content="https://app.cmkcogit.com.br/assets/marca/cogit-og-icone.png">
+  <meta property="og:image:width" content="600">
+  <meta property="og:image:height" content="600">
+  <meta property="og:image:alt" content="Ícone da CMKCOGIT">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Pagamento | CMKCOGIT">
+  <meta name="twitter:description" content="Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.">
+  <meta name="twitter:image" content="https://app.cmkcogit.com.br/assets/marca/cogit-og-icone.png">
+  <!-- /seo -->
+  <meta name="theme-color" content="#121314">
+  <link rel="icon" href="/assets/marca/cogit-favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/marca/cogit-icone-192.png">
+  <link rel="apple-touch-icon" href="/assets/marca/cogit-apple-touch.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="preload" href="/assets/fonts/clash-display-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
+  <link rel="stylesheet" href="/css/plataforma.css?v=565fa07c23">
+  <link rel="stylesheet" href="/css/pagar.css?v=3c27ea977f">
+  <link rel="stylesheet" href="/css/identidade.css?v=e5597eeeb4">
+</head>
+<body class="app">
+  <a class="pular-conteudo" href="#conteudo">Pular para o conteúdo</a>
+  <nav id="menu" aria-label="Menu principal"></nav>
+  <header id="barra-topo"></header>
+  <main id="conteudo" class="pagina-pagar">
+    <header class="pagina-cabecalho">
+      <div>
+        <p class="pagina-rotulo">Pagamento seguro</p>
+        <h1>Pagamento</h1>
+        <p>Pague com Pix, cartão ou boleto aqui mesmo, sem sair da plataforma da CMK. O processamento é do Mercado Pago.</p>
+      </div>
+      <div class="pagina-acoes"><a class="botao-link" data-secundario href="pagamentos.html"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#voltar"></use></svg> Voltar para Pagamentos</a></div>
+    </header>
+    <p id="aviso" role="status"></p>
+    <p id="erro" role="alert"></p>
+
+    <div class="pagina-grade" id="grade-pagar" hidden>
+      <div class="coluna-principal">
+        <section class="pagar-forma" aria-labelledby="titulo-forma">
+          <div class="secao-topo"><h2 id="titulo-forma">Como você quer pagar?</h2></div>
+          <div id="pagar-carregando" class="pagar-carregando"></div>
+          <div id="brick-pagamento" class="pagar-brick"></div>
+          <div id="pagar-resultado" class="pagar-resultado" tabindex="-1" hidden></div>
+          <div id="pagar-sem-plataforma" class="pagar-sem-plataforma" hidden>
+            <p>O pagamento na plataforma não está disponível agora. Você pode pagar com Pix, cartão ou boleto na tela do Mercado Pago, e volta para cá no fim.</p>
+          </div>
+          <p class="pagar-alternativa" id="linha-pagar-mp">
+            <span>Prefere a tela do Mercado Pago?</span>
+            <button type="button" id="pagar-mp" data-secundario><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#externo"></use></svg> Pagar pelo site do Mercado Pago</button>
+          </p>
+        </section>
+      </div>
+
+      <aside class="coluna-lateral" aria-label="Resumo do pedido e segurança">
+        <section class="pagar-resumo" aria-labelledby="titulo-resumo">
+          <h2 id="titulo-resumo">Resumo do pedido</h2>
+          <p class="pagar-descricao" id="pagar-descricao"></p>
+          <div id="bloco-cupom" class="etapa-pag-bloco"></div>
+        </section>
+        <section aria-labelledby="titulo-seguranca">
+          <h2 id="titulo-seguranca">Pagamento protegido</h2>
+          <ul class="lista-widget pagar-selos" data-livre>
+            <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg><span><strong>Dados do cartão protegidos</strong><small>Vão direto para o Mercado Pago. A CMK não vê nem guarda.</small></span></span></li>
+            <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#aprovar"></use></svg><span><strong>Confirmação automática</strong><small>Pagou, a plataforma confirma e libera o seu projeto.</small></span></span></li>
+            <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#recarregar"></use></svg><span><strong>Reembolso pela plataforma</strong><small><button type="button" class="botao-texto" id="ver-politica">Ver como funciona o reembolso</button></small></span></span></li>
+          </ul>
+        </section>
+        <section aria-labelledby="titulo-ajuda">
+          <h2 id="titulo-ajuda">Precisa de ajuda?</h2>
+          <a id="falar-conosco" class="widget-whatsapp" href="#" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#whatsapp"></use></svg>
+            <span>Falar com a equipe<small>Dúvidas sobre o pagamento.</small></span></a>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script src="js/vendor/supabase-2.45.4.min.js"></script>
+  <script src="/config.js"></script>
+  <script src="js/app.js?v=4e6d35bfd4"></script>
+  <script src="js/reembolso.js?v=8ef3b6fa57"></script>
+  <script src="js/pagar.js?v=e05cb02dc0"></script>
+</body>
+</html>

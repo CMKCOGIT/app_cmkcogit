@@ -13,6 +13,10 @@ export default function handler(req, res) {
     // ligado e recusa login/cadastro/recuperação de senha sem token (ver public/js/captcha.js).
     // A Secret key fica só no painel do Supabase.
     turnstileSiteKey: env.TURNSTILE_SITE_KEY || '',
+    // Public Key (PÚBLICA) do Mercado Pago: liga o pagamento dentro da plataforma (pagar.html,
+    // Payment Brick). Vazia: o pagamento continua pelo site do Mercado Pago (Checkout Pro).
+    // O Access Token (MP_ACCESS_TOKEN) nunca sai do servidor.
+    mpPublicKey: /^(APP_USR|TEST)-[\w-]{8,}$/.test(env.MP_PUBLIC_KEY || '') ? env.MP_PUBLIC_KEY : '',
     // número comercial único da CMK Cogit: (17) 3198-3769. Fixo no código de propósito,
     // para nenhuma variável de ambiente antiga trocar o número de atendimento.
     whatsapp: '551731983769'

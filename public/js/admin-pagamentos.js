@@ -2,8 +2,8 @@
 // admin-pagamentos.js — aba "Pagamentos" do admin: todas as cobranças
 // (solicitações, funcionalidades e renovações), filtros, busca, "verificar no
 // Mercado Pago", os pagamentos que precisam de revisão (sql/33) com
-// "marcar como resolvido" (sql/34), os cupons de desconto (sql/36 e 38) e os
-// últimos avisos do Mercado Pago.
+// "marcar como resolvido" (sql/34), os pedidos de reembolso (sql/42: analisar, aprovar e
+// estornar, recusar), os cupons de desconto (sql/36 e 38) e os últimos avisos do Mercado Pago.
 // =====================================================================
 (async function () {
   const perfil = await protegerPagina();
@@ -26,6 +26,7 @@
   document.getElementById('btn-recarregar').addEventListener('click', carregar);
   await carregar();
   if (params.get('ver') === 'problemas') document.getElementById('secao-problemas').scrollIntoView({ block: 'start' });
+  if (params.get('ver') === 'reembolsos') document.getElementById('secao-reembolsos').scrollIntoView({ block: 'start' });
 
   async function carregar() {
     mostrarErro('');
@@ -46,6 +47,7 @@
     }));
     eventos = ev.data || [];
     renderResumo();
+    await carregarReembolsos();
     renderProblemas();
     render();
     renderEventos();
@@ -67,6 +69,76 @@
       { rotulo: 'Estornado (total)', valor: soma(pagamentos.filter((p) => p.status === 'reembolsado')), formato: 'brl', icone: 'cancelado' }
     ].map(kpiHtml).join('');
     animarNumeros(document.getElementById('resumo-pagamentos'));
+  }
+
+  // ---------------- pedidos de reembolso (sql/42) ----------------
+  async function carregarReembolsos() {
+    const secao = document.getElementById('secao-reembolsos');
+    const { data, error } = await db.from('reembolsos')
+      .select('*, cliente:profiles!reembolsos_cliente_id_fkey(nome, email, telefone), pagamento:pagamentos!reembolsos_pagamento_id_fkey(descricao, mp_payment_id, metodo, pago_em)')
+      .in('status', ['solicitado', 'em_analise', 'aprovado'])
+      .order('responder_ate', { ascending: true }).limit(100);
+    if (error) { secao.hidden = true; return; } // sql/42 ainda não rodou
+    const lista = data || [];
+    secao.hidden = !lista.length;
+    if (!lista.length) return;
+    const hoje = new Date().toISOString().slice(0, 10);
+    const motivos = { desistencia: 'Desistiu da compra', nao_atendeu: 'O serviço não atendeu o combinado', atraso: 'Atraso na entrega', cobranca_duplicada: 'Cobrança duplicada', valor_errado: 'Valor errado', outro: 'Outro motivo' };
+    const ul = document.getElementById('lista-reembolsos');
+    ul.innerHTML = lista.map((r) => {
+      const c = r.cliente || {};
+      const pg = r.pagamento || {};
+      const atrasado = ['solicitado', 'em_analise'].includes(r.status) && r.responder_ate < hoje;
+      const situacao = r.status === 'aprovado' ? '<span data-etiqueta="ok">Aprovado · estorno em processamento no Mercado Pago</span>'
+        : r.status === 'em_analise' ? '<span data-etiqueta="atencao">Em análise</span>' : '<span data-etiqueta="atencao">Novo</span>';
+      return `<li${atrasado ? ' data-atrasado' : ''}>
+        <span class="reembolso-topo"><strong>${esc(r.codigo)} · ${brl(r.valor)} · ${esc(c.nome || c.email || 'Cliente')}</strong>
+          <span>${situacao} ${atrasado ? '<span data-etiqueta="perigo">Prazo vencido</span>' : ''}</span></span>
+        <small>${esc(pg.descricao || '-')} · ${pg.metodo ? esc(rotulo('metodo', pg.metodo)) + ' · ' : ''}Mercado Pago nº ${esc(pg.mp_payment_id || '-')}${pg.pago_em ? ' · pago em ' + fmtData(pg.pago_em) : ''}</small>
+        <small>Pedido em ${fmtDataHora(r.created_at)} · <strong>responder até ${fmtData(r.responder_ate + 'T12:00:00')}</strong> · ${esc(c.email || '')}${c.telefone ? ' · ' + esc(c.telefone) : ''}</small>
+        <p class="reembolso-detalhes"><strong>${esc(motivos[r.motivo] || r.motivo)}</strong>${r.detalhes ? ': ' + esc(r.detalhes) : ''}</p>
+        ${r.status === 'aprovado' ? '' : `<span class="acoes">
+          ${r.status === 'solicitado' ? `<button type="button" data-reembolso-acao="analisar" data-id="${esc(r.id)}" data-secundario>${icone('relogio')} Iniciar análise</button>` : ''}
+          <button type="button" data-reembolso-acao="aprovar" data-id="${esc(r.id)}" data-primario>${icone('aprovar')} Aprovar e estornar</button>
+          <button type="button" data-reembolso-acao="recusar" data-id="${esc(r.id)}" data-cancelar>${icone('cancelado')} Recusar</button>
+        </span>`}
+      </li>`;
+    }).join('');
+    ul.querySelectorAll('[data-reembolso-acao]').forEach((b) => b.addEventListener('click', () => decidirReembolso(b, lista.find((r) => r.id === b.dataset.id))));
+  }
+
+  async function decidirReembolso(btn, r) {
+    const acao = btn.dataset.reembolsoAcao;
+    const corpo = { acao, reembolso_id: r.id };
+    if (acao === 'aprovar') {
+      const ok = await confirmarModal({
+        titulo: 'Aprovar e estornar ' + brl(r.valor) + '?',
+        texto: `O Mercado Pago devolve ${brl(r.valor)} para ${(r.cliente && r.cliente.nome) || 'o cliente'} na mesma forma de pagamento (${r.pagamento && r.pagamento.metodo ? rotulo('metodo', r.pagamento.metodo) : 'Mercado Pago'}). A cobrança fica como reembolsada. Isso não pode ser desfeito.`,
+        confirmar: 'Aprovar e estornar', icone: 'aprovar'
+      });
+      if (!ok) return;
+      const msg = window.prompt('Mensagem para o cliente (opcional):', '');
+      if (msg === null) return;
+      corpo.resposta = msg;
+    }
+    if (acao === 'recusar') {
+      const msg = window.prompt('Por que o reembolso não foi aprovado? O cliente recebe esta explicação.', '');
+      if (msg === null) return;
+      if (msg.trim().length < 10) { mostrarErro('Escreva uma explicação para o cliente (pelo menos 10 caracteres).'); return; }
+      corpo.resposta = msg;
+    }
+    ocupado(btn, true, acao === 'aprovar' ? 'Estornando...' : 'Salvando...');
+    try {
+      const r2 = await api('reembolso', corpo);
+      toast(acao === 'aprovar'
+        ? (r2.pedido.status === 'estornado' ? 'Estorno feito no Mercado Pago. O cliente foi avisado.' : 'Aprovado. O Mercado Pago está processando o estorno.')
+        : acao === 'recusar' ? 'Pedido recusado. O cliente foi avisado.' : 'Pedido em análise. O cliente foi avisado.');
+      await carregar();
+      contarProblemasPagamento();
+    } catch (e) {
+      ocupado(btn, false);
+      mostrarErro(e.message);
+    }
   }
 
   // ---------------- problemas (revisão) ----------------

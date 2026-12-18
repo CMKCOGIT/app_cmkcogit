@@ -1,0 +1,129 @@
+/* =====================================================================
+   pagar.css — página de pagamento da CMK (pagar.html) e diálogo de reembolso
+   (Pagamentos e pagar.html). Identidade 2026: marinho, grafite, cantos retos, fios de 1 px.
+   ===================================================================== */
+
+/* ---- Forma de pagamento ---- */
+.pagina-pagar .pagar-forma { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); border: 1px solid var(--color-border); background: var(--color-surface); }
+.pagina-pagar .pagar-forma .secao-topo { margin: 0; }
+.pagar-carregando:empty { display: none; }
+.pagar-brick[hidden] { display: none; }
+.pagar-brick { min-height: 0; }
+.pagar-sem-plataforma[hidden] { display: none; }
+.pagar-sem-plataforma p { margin: 0; color: var(--color-text-muted); }
+.pagar-alternativa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; padding-top: var(--space-4); border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--fs-small); }
+.pagar-alternativa[hidden] { display: none; }
+.pagar-alternativa button { min-height: 40px; }
+
+/* ---- Resumo do pedido (lateral) ---- */
+.pagar-resumo { display: flex; flex-direction: column; gap: var(--space-3); }
+.pagar-resumo h2 { margin: 0; }
+.pagar-descricao { margin: 0; color: var(--color-text); font-weight: 600; overflow-wrap: anywhere; }
+.etapa-pag-bloco { display: grid; gap: var(--space-3); }
+/* o bloco de cupom fora do modal: mesmas mensagens e regra do modal */
+.etapa-pag-bloco p.etapa-pag-msg { margin: 0; padding: var(--space-2) var(--space-3); border-radius: 2px; font-size: var(--fs-small); font-weight: 600; }
+.etapa-pag-bloco p.etapa-pag-msg:empty { display: none; }
+.etapa-pag-bloco p.etapa-pag-msg[data-tipo=ok] { background: var(--color-success-bg); color: var(--color-success); }
+.etapa-pag-bloco p.etapa-pag-msg[data-tipo=erro] { background: var(--color-danger-bg); color: #7A1A12; }
+.etapa-pag-bloco p.etapa-pag-regra { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--color-brand-600); background: var(--color-brand-50); color: var(--color-text); font-size: var(--fs-small); line-height: 1.5; }
+.etapa-pag-bloco p.etapa-pag-regra[hidden] { display: none; }
+.pagar-resumo .etapa-pag-cupom-linha { flex-wrap: wrap; }
+.pagar-resumo .etapa-pag-cupom-linha input { flex-basis: 160px; }
+.pagar-selos small .botao-texto { min-height: 0; padding: 0; font-size: inherit; }
+
+/* ---- Resultado (aprovado, Pix, boleto, análise, recusado) ---- */
+.pagar-resultado { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--color-border); border-left: 3px solid var(--color-brand-600); background: var(--color-surface-muted); outline: none; }
+.pagar-resultado[hidden] { display: none; }
+.pagar-resultado[data-tom=ok] { border-left-color: var(--color-success); background: var(--color-success-bg); }
+.pagar-resultado[data-tom=perigo] { border-left-color: var(--color-danger); background: var(--color-danger-bg); }
+.pagar-resultado[data-tom=atencao] { border-left-color: var(--color-warning); background: var(--color-warning-bg); }
+.pagar-resultado > p { margin: 0; line-height: 1.55; }
+.pagar-resultado-topo { display: flex; align-items: center; gap: var(--space-3); }
+.pagar-resultado-topo h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-h4); }
+.pagar-resultado-topo .i { width: 28px; height: 28px; flex: none; color: var(--color-brand-600); }
+.pagar-resultado[data-tom=ok] .pagar-resultado-topo .i { color: var(--color-success); }
+.pagar-resultado[data-tom=perigo] .pagar-resultado-topo .i { color: var(--color-danger); }
+.pagar-resultado[data-tom=atencao] .pagar-resultado-topo .i { color: var(--color-warning); }
+.pagar-resultado .pagar-valor { font-family: var(--font-display); font-size: var(--fs-h3); font-variant-numeric: tabular-nums; color: var(--color-text); }
+.pagar-resultado .pagar-valor small { font-family: var(--font-body); font-size: var(--fs-small); color: var(--color-text-muted); }
+.pagar-resultado-acoes { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pagar-resultado-acoes > * { min-height: 44px; }
+
+.pagar-pix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
+.pagar-pix img { width: 220px; height: 220px; padding: var(--space-2); border: 1px solid var(--color-border); background: #FFFFFF; image-rendering: pixelated; }
+.pagar-passos { flex: 1 1 220px; margin: 0; padding-left: 1.25em; display: grid; gap: var(--space-2); color: var(--color-text); }
+.pagar-resultado .campo { display: grid; gap: var(--space-1); }
+.pagar-resultado .campo label { font-size: var(--fs-small); font-weight: 600; }
+.pagar-copiar { display: flex; gap: var(--space-2); }
+.pagar-copiar input { flex: 1; min-width: 0; min-height: 44px; font-family: var(--font-mono); font-size: var(--fs-small); background: #FFFFFF; }
+.pagar-copiar button { flex: none; min-height: 44px; }
+.pagar-aguardando { display: flex; align-items: center; gap: var(--space-2); color: var(--color-text-muted); font-size: var(--fs-small); }
+.pagar-aguardando svg { width: 22px; height: 22px; flex: none; fill: currentColor; }
+.pagar-aguardando svg .arco { fill: none; stroke: var(--color-brand-600); stroke-width: 70; stroke-dasharray: 600 2200; animation: pagar-gira 1.2s linear infinite; transform-origin: 505px 500px; }
+@keyframes pagar-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pagar-aguardando svg .arco { animation: none; } }
+
+@media (max-width: 767.98px) {
+  .pagina-pagar .pagar-forma { padding: var(--space-4); }
+  .pagar-pix { justify-content: center; }
+  .pagar-copiar { flex-wrap: wrap; }
+  .pagar-copiar button, .pagar-alternativa button, .pagar-resultado-acoes > * { flex: 1 1 100%; justify-content: center; }
+}
+
+/* =====================================================================
+   Reembolso (diálogo do cliente e situação na tabela de Pagamentos)
+   ===================================================================== */
+dialog.confirmacao.reembolso-dialogo { width: min(560px, calc(100vw - 32px)); }
+.reembolso-dialogo .gaveta-corpo { display: grid; gap: var(--space-4); max-height: min(70vh, 640px); overflow-y: auto; }
+.reembolso-dialogo .gaveta-corpo > * { margin: 0; }
+.reembolso-dialogo .gaveta-rodape-um { grid-template-columns: 1fr; }
+.reembolso-cobranca { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); background: var(--color-surface-muted); }
+.reembolso-cobranca > span:first-child { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.reembolso-cobranca strong { color: var(--color-text); }
+.reembolso-cobranca small { color: var(--color-text-muted); }
+.reembolso-cobranca .num { font-family: var(--font-display); font-size: var(--fs-h5); white-space: nowrap; color: var(--color-text); }
+.reembolso-motivos { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.reembolso-motivos legend { margin-bottom: var(--space-2); padding: 0; color: var(--color-text); font-weight: 600; }
+.reembolso-motivos label { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); cursor: pointer; color: var(--color-text); }
+.reembolso-motivos label:has(input:checked) { border-color: var(--color-brand-600); background: var(--color-brand-50); }
+.reembolso-motivos input[type=radio] { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--color-brand-600); }
+.reembolso-form .campo { display: grid; gap: var(--space-1); }
+.reembolso-form .campo label { color: var(--color-text); font-weight: 600; }
+.reembolso-form .campo small { color: var(--color-text-muted); font-weight: 400; }
+.reembolso-como { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
+.reembolso-como summary { cursor: pointer; color: var(--color-text); font-weight: 600; }
+.reembolso-passos { display: grid; gap: var(--space-3); margin: var(--space-3) 0 0; padding: 0; list-style: none; counter-reset: passo; }
+.reembolso-passos > li { position: relative; padding-left: 40px; counter-increment: passo; }
+.reembolso-passos > li::before { content: counter(passo); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; background: var(--color-brand-600); color: #FFFFFF; font-family: var(--font-display); font-size: var(--fs-small); }
+.reembolso-passos > li > strong { color: var(--color-text); }
+.reembolso-passos p, .reembolso-passos ul { margin: var(--space-1) 0 0; color: var(--color-text-muted); font-size: var(--fs-small); line-height: 1.5; }
+.reembolso-passos ul { padding-left: 1.1em; }
+.reembolso-ok { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--color-success-bg); color: var(--color-success); }
+.reembolso-ok span { color: var(--color-text); }
+.reembolso-resposta { padding: var(--space-3) var(--space-4); border-left: 3px solid var(--color-brand-600); background: var(--color-brand-50); color: var(--color-text); }
+.reembolso-dialogo p.etapa-pag-msg { padding: var(--space-2) var(--space-3); background: var(--color-danger-bg); color: #7A1A12; font-size: var(--fs-small); font-weight: 600; }
+.reembolso-dialogo p.etapa-pag-msg:empty { display: none; }
+@media (max-width: 767.98px) {
+  dialog.confirmacao.reembolso-dialogo { width: 100%; }
+  .reembolso-dialogo .gaveta-corpo { max-height: none; }
+}
+
+/* situação do reembolso na tabela de cobranças do cliente */
+.linha-reembolso { display: block; margin-top: 4px; }
+.linha-reembolso button { min-height: 0; padding: 0; border: 0; background: none; color: var(--color-brand-600); font-size: var(--fs-caption); text-decoration: underline; cursor: pointer; }
+
+/* =====================================================================
+   Admin: pedidos de reembolso (admin-pagamentos.html)
+   ===================================================================== */
+.caixa-reembolsos { padding: var(--space-5); border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning); background: var(--color-surface); }
+.caixa-reembolsos[hidden] { display: none; }
+.caixa-reembolsos h2 { display: flex; align-items: center; gap: var(--space-2); }
+.lista-reembolsos { display: grid; gap: var(--space-3); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+.lista-reembolsos > li { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--color-border); background: var(--color-surface-muted); }
+.lista-reembolsos > li[data-atrasado] { border-color: var(--color-danger); }
+.lista-reembolsos .reembolso-topo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
+.lista-reembolsos .reembolso-topo strong { color: var(--color-text); }
+.lista-reembolsos small { display: block; color: var(--color-text-muted); }
+.lista-reembolsos .reembolso-detalhes { margin: 0; color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lista-reembolsos .acoes { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lista-reembolsos .acoes button, .lista-reembolsos .acoes a { min-height: 36px; }

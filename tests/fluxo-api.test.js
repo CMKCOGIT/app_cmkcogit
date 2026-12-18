@@ -26,8 +26,8 @@ beforeEach(() => {
     { id: uuid(), codigo: 'AQUIRP', percentual: 10, valor_faixa: 1000, percentual_faixa: 20, ativo: true },
     { id: uuid(), codigo: 'ANTIGO20', percentual: 20, ativo: false }
   ];
-  banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons };
-  mp = { prefs: [], pagamentos: [] };
+  banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons, reembolsos: [] };
+  mp = { prefs: [], pagamentos: [], criados: [], estornos: [] };
   seq = 0;
 });
 
@@ -49,6 +49,7 @@ function filtrar(linhas, params) {
     if (op === 'is' && val === 'null') return l[k] == null;
     if (op === 'not' && val === 'is.null') return l[k] != null;
     if (op === 'gte') return String(l[k]) >= val;
+    if (op === 'in') return val.replace(/^\(|\)$/g, '').split(',').includes(String(l[k]));
     throw new Error('operador não simulado: ' + op);
   }));
   if (params.get('limit')) r = r.slice(0, Number(params.get('limit')));
@@ -74,7 +75,14 @@ function aplicar(a) {
       }
       res = 'pago';
     }
-  } else if (pg.status === 'pendente') pg.mp_ultimo_status = a.p_status;
+  } else if (a.p_status === 'refunded') {
+    if (pg.status === 'pago' && pg.mp_payment_id === a.p_mp_payment_id) {
+      pg.status = 'reembolsado';
+      // gatilho trg_fechar_reembolso_estornado (sql/42)
+      banco.reembolsos.filter((r) => r.pagamento_id === pg.id && ['solicitado', 'em_analise', 'aprovado'].includes(r.status)).forEach((r) => { r.status = 'estornado'; });
+      res = 'reembolsado';
+    } else res = 'ignorado';
+  } else if (pg.status === 'pendente') Object.assign(pg, { mp_ultimo_status: a.p_status, mp_ultimo_payment_id: a.p_mp_payment_id });
   banco.pagamento_eventos.push({ origem: a.p_origem, resultado: res });
   return res;
 }
@@ -96,8 +104,10 @@ globalThis.fetch = async (url, op = {}) => {
     if (metodo === 'POST') {
       if (tabela === 'solicitacoes' && linhas.some((l) => l.cliente_id === corpo.cliente_id && l.ref_site === corpo.ref_site)) return resposta(409, { code: '23505' });
       if (tabela === 'pagamentos' && linhas.some((l) => l.solicitacao_id === corpo.solicitacao_id && l.status === 'pendente')) return resposta(409, { code: '23505' });
+      if (tabela === 'reembolsos' && linhas.some((l) => l.pagamento_id === corpo.pagamento_id && ['solicitado', 'em_analise', 'aprovado'].includes(l.status))) return resposta(409, { code: '23505' });
       const nova = { id: uuid(), status: 'pendente', created_at: new Date().toISOString(), ...corpo };
       if (tabela === 'solicitacoes') nova.codigo = 'PLN-2026-' + String(++seq).padStart(4, '0');
+      if (tabela === 'reembolsos') Object.assign(nova, { status: 'solicitado', codigo: 'REE-2026-' + String(linhas.length + 1).padStart(4, '0') });
       linhas.push(nova);
       return resposta(201, [nova]);
     }
@@ -114,6 +124,36 @@ globalThis.fetch = async (url, op = {}) => {
       const id = 'pref-' + (mp.prefs.length + 1);
       mp.prefs.push({ id, ...corpo });
       return resposta(201, { id, init_point: 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=' + id });
+    }
+    // pagamento na plataforma (Payment Brick): Pix fica pendente; cartão 'tok-recusa...' é recusado
+    if (u.pathname === '/v1/payments' && metodo === 'POST') {
+      mp.criados.push({ corpo, chave: op.headers['X-Idempotency-Key'] });
+      const id = 5000 + mp.pagamentos.length;
+      const pix = corpo.payment_method_id === 'pix';
+      const recusado = String(corpo.token || '').startsWith('tokrecusa');
+      const p = {
+        id, status: pix ? 'pending' : recusado ? 'rejected' : 'approved',
+        status_detail: pix ? 'pending_waiting_transfer' : recusado ? 'cc_rejected_insufficient_amount' : 'accredited',
+        external_reference: corpo.external_reference, transaction_amount: corpo.transaction_amount, currency_id: 'BRL',
+        payment_method_id: corpo.payment_method_id, payment_type_id: pix ? 'bank_transfer' : 'credit_card', installments: corpo.installments,
+        date_of_expiration: corpo.date_of_expiration || null, date_approved: pix || recusado ? null : new Date().toISOString(),
+        point_of_interaction: pix ? { transaction_data: { qr_code: '00020126pixcopiaecola', qr_code_base64: 'iVBORw0KGgo=' } } : undefined
+      };
+      mp.pagamentos.push(p);
+      return resposta(201, p);
+    }
+    const est = /^\/v1\/payments\/(\d+)\/refunds$/.exec(u.pathname);
+    if (est) {
+      const p = mp.pagamentos.find((x) => String(x.id) === est[1]);
+      mp.estornos.push({ id: est[1], chave: op.headers['X-Idempotency-Key'] });
+      p.status = 'refunded';
+      return resposta(201, { id: 777, status: 'approved', amount: p.transaction_amount });
+    }
+    const put = /^\/v1\/payments\/(\d+)$/.exec(u.pathname);
+    if (put && metodo === 'PUT') {
+      const p = mp.pagamentos.find((x) => String(x.id) === put[1]);
+      p.status = corpo.status;
+      return resposta(200, p);
     }
     if (u.pathname === '/v1/payments/search') {
       return resposta(200, { results: mp.pagamentos.filter((p) => p.external_reference === u.searchParams.get('external_reference')).reverse() });
@@ -933,4 +973,178 @@ test('cupom do site: a mesma seleção volta do site com cupom → guarda na sol
   assert.equal(b.json.solicitacao.cupom_id, undefined);
   assert.equal(banco.solicitacoes.length, 1);
   assert.equal(banco.solicitacoes[0].cupom_codigo, 'AQUIRP');
+});
+
+// ---------------------------------------------------------------------
+// Pagamento na plataforma (pagar.html + Payment Brick) e reembolso (sql/42)
+// ---------------------------------------------------------------------
+async function cobrancaAprovada(ref = 'refpagarplataforma01') {
+  const r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], ref) } });
+  aprovarPelaCmk(r.json.solicitacao.id);
+  const res = await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: r.json.solicitacao.id, acao: 'resumo' } });
+  return res.json;
+}
+const pagarNaPlataforma = (pagamento_id, tipo, dados, token = 'tok-ana') =>
+  chamar('checkout', { token, corpo: { pagamento_id, acao: 'pagar_plataforma', tipo, dados, chave: crypto.randomUUID() } });
+const reembolso = (token, corpo, metodo = 'POST') =>
+  chamar('verificar-pagamento', { token, corpo, metodo, url: '/api/verificar-pagamento?rota=reembolso' });
+
+test('pagar na plataforma: sem MP_PUBLIC_KEY fica desligado (o Checkout Pro continua)', async () => {
+  delete process.env.MP_PUBLIC_KEY;
+  const resumo = await cobrancaAprovada();
+  assert.equal(resumo.pagar_na_plataforma, false);
+  const r = await pagarNaPlataforma(resumo.pagamento_id, 'bank_transfer', { payment_method_id: 'pix', transaction_amount: 600 });
+  assert.equal(r.status, 409);
+  assert.equal(mp.criados.length, 0);
+});
+
+test('pagar na plataforma: cartão aprovado vira projeto; o valor é o do banco; dados do cartão só como token', async () => {
+  process.env.MP_PUBLIC_KEY = 'APP_USR-publica-teste';
+  try {
+    const resumo = await cobrancaAprovada();
+    assert.equal(resumo.pagar_na_plataforma, true);
+    // valor adulterado no navegador: recusado antes de ir ao Mercado Pago
+    const adulterado = await pagarNaPlataforma(resumo.pagamento_id, 'credit_card', { token: 'tok1234567890abcdef', payment_method_id: 'visa', installments: 1, transaction_amount: 1 });
+    assert.equal(adulterado.status, 409);
+    assert.equal(adulterado.json.codigo, 'valor_alterado');
+    assert.equal(mp.criados.length, 0);
+    // outra pessoa não paga a cobrança da Ana
+    const alheio = await pagarNaPlataforma(resumo.pagamento_id, 'credit_card', { token: 'tok1234567890abcdef', payment_method_id: 'visa', installments: 1 }, 'tok-bia');
+    assert.equal(alheio.status, 404);
+
+    const r = await pagarNaPlataforma(resumo.pagamento_id, 'credit_card', {
+      token: 'tok1234567890abcdef', payment_method_id: 'visa', issuer_id: '25', installments: 3, transaction_amount: 600,
+      payer: { email: 'ana@ex.com', identification: { type: 'CPF', number: '529.982.247-25' } }
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.json.status, r.json.resultado, r.json.metodo, r.json.parcelas], ['approved', 'pago', 'cartao', 3]);
+    const enviado = mp.criados[0];
+    assert.equal(enviado.corpo.transaction_amount, 600);
+    assert.equal(enviado.corpo.external_reference, resumo.pagamento_id);
+    assert.deepEqual(enviado.corpo.payer.identification, { type: 'CPF', number: '52998224725' });
+    assert.equal(enviado.corpo.notification_url, 'https://app.cmkcogit.com.br/api/mp-webhook?source_news=webhooks');
+    assert.match(enviado.chave, new RegExp('^cmk-pay-' + resumo.pagamento_id + '-'));
+    assert.equal(banco.pagamentos[0].status, 'pago');
+    assert.equal(banco.projetos.length, 1);
+    assert.equal(banco.pagamento_eventos.at(-1).origem, 'plataforma');
+  } finally {
+    delete process.env.MP_PUBLIC_KEY;
+  }
+});
+
+test('pagar na plataforma: Pix mostra o QR Code, aparece de novo no resumo e é cancelado ao trocar o cupom', async () => {
+  process.env.MP_PUBLIC_KEY = 'APP_USR-publica-teste';
+  try {
+    const resumo = await cobrancaAprovada();
+    const r = await pagarNaPlataforma(resumo.pagamento_id, 'bank_transfer', { payment_method_id: 'pix', transaction_amount: 600, payer: { email: 'ana@ex.com' } });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.json.status, r.json.metodo], ['pending', 'pix']);
+    assert.equal(r.json.pix.copia_e_cola, '00020126pixcopiaecola');
+    // o Pix vence em 1 hora
+    const vence = Date.parse(mp.criados[0].corpo.date_of_expiration) - Date.now();
+    assert.ok(vence > 55 * 60_000 && vence <= 60 * 60_000);
+
+    // reabrir a página: o mesmo Pix aparece
+    const de_novo = await chamar('checkout', { token: 'tok-ana', corpo: { pagamento_id: resumo.pagamento_id, acao: 'resumo' } });
+    assert.equal(de_novo.json.em_andamento.pix.copia_e_cola, '00020126pixcopiaecola');
+
+    // cupom muda o valor: o Pix antigo é cancelado no Mercado Pago
+    const cupom = await chamar('checkout', { token: 'tok-ana', corpo: { pagamento_id: resumo.pagamento_id, acao: 'aplicar_cupom', codigo: 'AQUIRP' } });
+    assert.equal(cupom.status, 200);
+    assert.equal(mp.pagamentos[0].status, 'cancelled');
+    const depois = await chamar('checkout', { token: 'tok-ana', corpo: { pagamento_id: resumo.pagamento_id, acao: 'resumo' } });
+    assert.equal(depois.json.em_andamento, null);
+
+    // pagou o Pix novo: a verificação (que a página faz sozinha) confirma
+    const pix2 = await pagarNaPlataforma(resumo.pagamento_id, 'bank_transfer', { payment_method_id: 'pix', transaction_amount: 540 });
+    mp.pagamentos.find((p) => String(p.id) === pix2.json.mp_payment_id).status = 'approved';
+    const v = await chamar('verificar-pagamento', { token: 'tok-ana', corpo: { pagamento_id: resumo.pagamento_id, payment_id: pix2.json.mp_payment_id } });
+    assert.equal(v.json.status, 'pago');
+  } finally {
+    delete process.env.MP_PUBLIC_KEY;
+  }
+});
+
+test('pagar na plataforma: cartão recusado não libera nada e o cliente pode tentar de novo', async () => {
+  process.env.MP_PUBLIC_KEY = 'APP_USR-publica-teste';
+  try {
+    const resumo = await cobrancaAprovada();
+    const r = await pagarNaPlataforma(resumo.pagamento_id, 'credit_card', { token: 'tokrecusa1234567890', payment_method_id: 'master', installments: 1 });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.json.status, r.json.status_detalhe], ['rejected', 'cc_rejected_insufficient_amount']);
+    assert.equal(banco.pagamentos[0].status, 'pendente');
+    const boletoSemEndereco = await pagarNaPlataforma(resumo.pagamento_id, 'ticket', { payment_method_id: 'bolbradesco', payer: { first_name: 'Ana' } });
+    assert.equal(boletoSemEndereco.status, 400);
+    assert.equal(boletoSemEndereco.json.codigo, 'endereco_incompleto');
+  } finally {
+    delete process.env.MP_PUBLIC_KEY;
+  }
+});
+
+test('reembolso: cliente pede (motivo + prazo), não duplica, admin aprova e o Mercado Pago estorna', async () => {
+  const resumo = await cobrancaAprovada('refreembolso00000001');
+  const pago = mpPagou(resumo.pagamento_id, 600);
+  await chamar('verificar-pagamento', { token: 'tok-ana', corpo: { pagamento_id: resumo.pagamento_id, payment_id: String(pago.id) } });
+  assert.equal(banco.pagamentos[0].status, 'pago');
+
+  const pol = await reembolso('tok-ana', undefined, 'GET');
+  assert.equal(pol.status, 200);
+  assert.equal(pol.json.politica.prazoRespostaDiasUteis, 5);
+
+  const semMotivo = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id });
+  assert.equal(semMotivo.status, 400);
+  const outroSemTexto = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'outro', detalhes: 'ok' });
+  assert.equal(outroSemTexto.status, 400);
+  const alheio = await reembolso('tok-bia', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'desistencia' });
+  assert.equal(alheio.status, 404);
+
+  const ped = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'desistencia', detalhes: 'Mudei de ideia.' });
+  assert.equal(ped.status, 201);
+  assert.equal(ped.json.pedido.status, 'solicitado');
+  assert.equal(ped.json.pedido.codigo, 'REE-2026-0001');
+  assert.match(ped.json.pedido.responder_ate, /^\d{4}-\d{2}-\d{2}$/);
+  const dup = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'atraso' });
+  assert.equal(dup.status, 409);
+
+  // cliente não decide; admin sim
+  const clienteAprova = await reembolso('tok-ana', { acao: 'aprovar', reembolso_id: ped.json.pedido.id });
+  assert.equal(clienteAprova.status, 403);
+  banco.profiles.find((p) => p.id === USUARIOS['tok-bia'].id).role = 'admin';
+  const analise = await reembolso('tok-bia', { acao: 'analisar', reembolso_id: ped.json.pedido.id });
+  assert.equal(analise.json.pedido.status, 'em_analise');
+  const ok = await reembolso('tok-bia', { acao: 'aprovar', reembolso_id: ped.json.pedido.id, resposta: 'Tudo certo.' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.pedido.status, 'estornado');
+  assert.deepEqual(mp.estornos, [{ id: String(pago.id), chave: 'cmk-ref-' + ped.json.pedido.id }]);
+  assert.equal(banco.pagamentos[0].status, 'reembolsado');
+  // decidido não decide de novo (e não estorna duas vezes)
+  const de_novo = await reembolso('tok-bia', { acao: 'aprovar', reembolso_id: ped.json.pedido.id });
+  assert.equal(de_novo.status, 409);
+  assert.equal(mp.estornos.length, 1);
+});
+
+test('reembolso: recusa exige explicação; cliente cancela o próprio pedido; cobrança não paga não pede', async () => {
+  const resumo = await cobrancaAprovada('refreembolso00000002');
+  const naoPaga = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'desistencia' });
+  assert.equal(naoPaga.status, 409);
+
+  const pago = mpPagou(resumo.pagamento_id, 600);
+  await chamar('verificar-pagamento', { token: 'tok-ana', corpo: { pagamento_id: resumo.pagamento_id, payment_id: String(pago.id) } });
+  banco.profiles.find((p) => p.id === USUARIOS['tok-bia'].id).role = 'admin';
+
+  const p1 = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'nao_atendeu' });
+  const curta = await reembolso('tok-bia', { acao: 'recusar', reembolso_id: p1.json.pedido.id, resposta: 'não' });
+  assert.equal(curta.status, 400);
+  const rec = await reembolso('tok-bia', { acao: 'recusar', reembolso_id: p1.json.pedido.id, resposta: 'O site já foi entregue e aprovado por você.' });
+  assert.equal(rec.json.pedido.status, 'recusado');
+  assert.equal(mp.estornos.length, 0);
+
+  // recusado não bloqueia um pedido novo; o cliente pode cancelar enquanto não decidido
+  const p2 = await reembolso('tok-ana', { acao: 'solicitar', pagamento_id: resumo.pagamento_id, motivo: 'outro', detalhes: 'Quero rever a decisão.' });
+  assert.equal(p2.status, 201);
+  const canc = await reembolso('tok-ana', { acao: 'cancelar', reembolso_id: p2.json.pedido.id });
+  assert.equal(canc.json.pedido.status, 'cancelado');
+  const lista = await reembolso('tok-ana', undefined, 'GET');
+  assert.deepEqual(lista.json.pedidos.map((r) => r.status).sort(), ['cancelado', 'recusado']);
+  assert.equal(banco.pagamentos[0].status, 'pago');
 });

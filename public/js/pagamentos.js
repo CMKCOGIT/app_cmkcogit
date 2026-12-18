@@ -1,7 +1,8 @@
 // =====================================================================
 // pagamentos.js — cobranças do cliente
-// "Pagar" abre o Mercado Pago. Na volta (ou pelo botão "Já paguei"), o
-// servidor consulta o pagamento direto no Mercado Pago e confirma.
+// "Pagar" abre a página de pagamento da CMK (pagar.html) ou o Mercado Pago. Na volta
+// (ou pelo botão "Já paguei"), o servidor consulta o pagamento direto no Mercado Pago e confirma.
+// Cobrança paga: "Pedir reembolso" (js/reembolso.js) e a situação do pedido na linha.
 // =====================================================================
 (async function () {
   const perfil = await protegerPagina();
@@ -11,7 +12,9 @@
   const tabela = document.getElementById('tabela-pagamentos');
   const resumo = document.getElementById('resumo-pagamentos');
   let lista = [];
+  let reembolsos = []; // pedidos de reembolso do cliente (sql/42); sem o banco atualizado, fica vazio
 
+  document.getElementById('como-reembolso').addEventListener('click', () => Reembolso.mostrarPolitica());
   document.getElementById('falar-conosco').href = linkWhatsApp(
     `Olá! Sou ${perfil.nome || 'cliente'} (${perfil.email || ''}) e preciso de ajuda com um pagamento na plataforma COGIT.`
   );
@@ -36,6 +39,12 @@
 
   await carregar();
   carregarPlanos();
+  const abrirReembolso = q.get('reembolso');
+  if (abrirReembolso && UUID.test(abrirReembolso)) {
+    history.replaceState(null, '', window.location.pathname);
+    const pedido = reembolsos.find((r) => r.id === abrirReembolso);
+    if (pedido && (await Reembolso.verPedido(pedido))) await carregar();
+  }
   const renovacao = q.get('renovacao');
   if (renovacao && UUID.test(renovacao)) confirmarCartao(renovacao);
 
@@ -56,6 +65,7 @@
       return;
     }
     lista = data || [];
+    try { reembolsos = (await Reembolso.carregar(true)).pedidos; } catch (_) { reembolsos = []; }
     renderResumo();
     renderTabela();
   }
@@ -164,12 +174,21 @@
         ? `<button type="button" data-pagar="${esc(p.id)}">${icone('pagamentos')} Pagar</button>
            <button type="button" class="botao-icone" data-verificar="${esc(p.id)}" aria-label="Já paguei: verificar no Mercado Pago" title="Já paguei: verificar no Mercado Pago">${icone('recarregar')}</button>`
         : p.status === 'pago' && p.projeto_id ? `<a class="acao-icone" href="projetos.html" aria-label="Ver projeto" title="Ver projeto">${icone('projetos')}</a>` : '';
+      // reembolso: o pedido mais recente desta cobrança e, se não houver um em aberto, o botão
+      const pedido = reembolsos.find((r) => r.pagamento_id === p.id);
+      const temAberto = pedido && Reembolso.ABERTOS.includes(pedido.status);
+      const situacaoReembolso = pedido && pedido.status !== 'cancelado'
+        ? `<small class="linha-reembolso"><span data-etiqueta="${Reembolso.STATUS[pedido.status].tom}">${esc(Reembolso.STATUS[pedido.status].texto)}</span>
+           ${['solicitado', 'em_analise'].includes(pedido.status) ? ' · resposta até ' + esc(Reembolso.fmtDia(pedido.responder_ate)) : ''}
+           <button type="button" data-ver-reembolso="${esc(pedido.id)}">ver pedido</button></small>` : '';
+      const botaoReembolso = p.status === 'pago' && !temAberto
+        ? `<button type="button" data-reembolso="${esc(p.id)}" data-secundario title="Pedir reembolso desta cobrança">${icone('recarregar')} Pedir reembolso</button>` : '';
       return `<tr>
         <td data-rotulo="Cobrança">${p.solicitacoes ? `<span class="codigo">${esc(p.solicitacoes.codigo)}</span>` : ''}<strong>${esc(p.descricao)}</strong>${p.projetos ? '<small>' + esc(p.projetos.nome) + '</small>' : ''}</td>
         <td data-rotulo="Valor" class="num">${brl(p.valor)}${linhaCupom(p)}</td>
-        <td data-rotulo="Status">${etiquetaStatus('pagamento', p.status)}${tentativa}${p.metodo ? `<small>${esc(rotulo('metodo', p.metodo))}</small>` : ''}</td>
+        <td data-rotulo="Status">${etiquetaStatus('pagamento', p.status)}${tentativa}${p.metodo ? `<small>${esc(rotulo('metodo', p.metodo))}</small>` : ''}${situacaoReembolso}</td>
         <td data-rotulo="Data">${data}</td>
-        <td data-rotulo="Ações" class="acoes">${acao}${comprovante}</td>
+        <td data-rotulo="Ações" class="acoes">${acao}${botaoReembolso}${comprovante}</td>
       </tr>`;
     }).join('');
 
@@ -184,6 +203,18 @@
         mostrarErro(e.message);
         ocupado(btn, false);
       }
+    }));
+    tabela.querySelectorAll('[data-reembolso]').forEach((btn) => btn.addEventListener('click', async () => {
+      const p = lista.find((x) => x.id === btn.dataset.reembolso);
+      try {
+        if (await Reembolso.pedir(p)) await carregar();
+      } catch (e) {
+        mostrarErro(e.message);
+      }
+    }));
+    tabela.querySelectorAll('[data-ver-reembolso]').forEach((btn) => btn.addEventListener('click', async () => {
+      const pedido = reembolsos.find((r) => r.id === btn.dataset.verReembolso);
+      if (pedido && (await Reembolso.verPedido(pedido))) await carregar();
     }));
     tabela.querySelectorAll('[data-verificar]').forEach((btn) => btn.addEventListener('click', async () => {
       ocupado(btn, true, 'Verificando...');
