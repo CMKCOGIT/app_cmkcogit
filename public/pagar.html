@@ -6,11 +6,11 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Pagamento | CMKCOGIT</title>
   <!-- seo -->
-  <meta name="description" content="Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.">
+  <meta name="description" content="Pague sua cobrança com Pix ou cartão na plataforma da CMKCOGIT.">
   <meta name="robots" content="noindex, nofollow">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pagamento | CMKCOGIT">
-  <meta property="og:description" content="Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.">
+  <meta property="og:description" content="Pague sua cobrança com Pix ou cartão na plataforma da CMKCOGIT.">
   <meta property="og:url" content="https://app.cmkcogit.com.br/pagar.html">
   <meta property="og:site_name" content="CMKCOGIT">
   <meta property="og:locale" content="pt_BR">
@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="Ícone da CMKCOGIT">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Pagamento | CMKCOGIT">
-  <meta name="twitter:description" content="Pague sua cobrança com Pix, cartão ou boleto na plataforma da CMKCOGIT.">
+  <meta name="twitter:description" content="Pague sua cobrança com Pix ou cartão na plataforma da CMKCOGIT.">
   <meta name="twitter:image" content="https://app.cmkcogit.com.br/assets/marca/cogit-og-icone.png">
   <!-- /seo -->
   <meta name="theme-color" content="#121314">
@@ -34,7 +34,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
   <link rel="stylesheet" href="/css/plataforma.css?v=565fa07c23">
-  <link rel="stylesheet" href="/css/pagar.css?v=3c27ea977f">
+  <link rel="stylesheet" href="/css/pagar.css?v=d2e5214e9e">
   <link rel="stylesheet" href="/css/identidade.css?v=e5597eeeb4">
 </head>
 <body class="app">
@@ -42,44 +42,115 @@
   <nav id="menu" aria-label="Menu principal"></nav>
   <header id="barra-topo"></header>
   <main id="conteudo" class="pagina-pagar">
-    <header class="pagina-cabecalho">
-      <div>
-        <p class="pagina-rotulo">Pagamento seguro</p>
-        <h1>Pagamento</h1>
-        <p>Pague com Pix, cartão ou boleto aqui mesmo, sem sair da plataforma da CMK. O processamento é do Mercado Pago.</p>
-      </div>
-      <div class="pagina-acoes"><a class="botao-link" data-secundario href="pagamentos.html"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#voltar"></use></svg> Voltar para Pagamentos</a></div>
+    <div class="pagar-barra">
+      <a class="pagar-voltar" href="pagamentos.html"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#voltar"></use></svg> Voltar para Pagamentos</a>
+      <span class="pagar-seguro"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg> Ambiente de pagamento seguro</span>
+    </div>
+    <header class="pagar-cabecalho">
+      <p class="pagina-rotulo">Finalizar pagamento</p>
+      <h1>Pagamento</h1>
+      <ol class="pagar-etapas" id="pagar-etapas" aria-label="Etapas do pagamento">
+        <li data-etapa="1" aria-current="step"><span>1</span>Forma de pagamento</li>
+        <li data-etapa="2"><span>2</span>Seus dados</li>
+        <li data-etapa="3"><span>3</span>Confirmação</li>
+      </ol>
     </header>
     <p id="aviso" role="status"></p>
     <p id="erro" role="alert"></p>
 
     <div class="pagina-grade" id="grade-pagar" hidden>
       <div class="coluna-principal">
-        <section class="pagar-forma" aria-labelledby="titulo-forma">
-          <div class="secao-topo"><h2 id="titulo-forma">Como você quer pagar?</h2></div>
-          <div id="pagar-carregando" class="pagar-carregando"></div>
-          <div id="brick-pagamento" class="pagar-brick"></div>
-          <div id="pagar-resultado" class="pagar-resultado" tabindex="-1" hidden></div>
-          <div id="pagar-sem-plataforma" class="pagar-sem-plataforma" hidden>
-            <p>O pagamento na plataforma não está disponível agora. Você pode pagar com Pix, cartão ou boleto na tela do Mercado Pago, e volta para cá no fim.</p>
-          </div>
-          <p class="pagar-alternativa" id="linha-pagar-mp">
-            <span>Prefere a tela do Mercado Pago?</span>
-            <button type="button" id="pagar-mp" data-secundario><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#externo"></use></svg> Pagar pelo site do Mercado Pago</button>
-          </p>
-        </section>
+        <div class="pagar-checkout" id="pagar-checkout">
+          <section class="pagar-bloco" aria-labelledby="titulo-forma">
+            <h2 id="titulo-forma"><span class="pagar-num" aria-hidden="true">1</span>Como você quer pagar?</h2>
+            <div class="pagar-metodos" role="radiogroup" aria-labelledby="titulo-forma">
+              <label class="pagar-metodo"><input type="radio" name="metodo" value="pix" checked><svg class="pagar-metodo-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 12 12 7.5 16.5 12 12 16.5z" fill="currentColor"/></svg><span><strong>Pix</strong><small>Aprovação na hora</small></span><em class="pagar-tag">Mais rápido</em></label>
+              <label class="pagar-metodo"><input type="radio" name="metodo" value="cartao"><svg class="pagar-metodo-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="5" width="19" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 9.5h19" stroke="currentColor" stroke-width="2.4"/><path d="M6 15h5" stroke="currentColor" stroke-width="1.6"/></svg><span><strong>Cartão</strong><small>Crédito em até 12x ou débito</small></span></label>
+            </div>
+          </section>
+
+          <section class="pagar-bloco" aria-labelledby="titulo-dados">
+            <h2 id="titulo-dados"><span class="pagar-num" aria-hidden="true">2</span><span data-titulo-dados>Pagar com Pix</span></h2>
+
+            <form id="form-pix" class="pagar-form" data-painel="pix" novalidate>
+              <ul class="pagar-explica">
+                <li><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#relogio"></use></svg><span>O QR Code aparece na hora e vale por <strong>1 hora</strong>.</span></li>
+                <li><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#aprovar"></use></svg><span>Pagou, a confirmação aqui é automática e o projeto é liberado.</span></li>
+                <li><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#copiar"></use></svg><span>Use o QR Code ou o <strong>Pix copia e cola</strong> no app do seu banco.</span></li>
+              </ul>
+              <p class="pagar-form-erro" data-erro role="alert"></p>
+              <button type="submit" class="pagar-enviar" data-primario><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg> <span>Gerar Pix de <span data-valor></span></span></button>
+            </form>
+
+            <form id="form-cartao" class="pagar-form" data-painel="cartao" novalidate hidden>
+              <div class="pagar-segmento" role="radiogroup" aria-label="Tipo do cartão">
+                <label><input type="radio" name="tipo-cartao" value="credit_card" checked><span>Crédito</span></label>
+                <label><input type="radio" name="tipo-cartao" value="debit_card"><span>Débito</span></label>
+              </div>
+              <div class="pagar-cartao-indisponivel" data-sem-cartao hidden>
+                <p>Não conseguimos carregar o pagamento com cartão agora (conexão ou bloqueador de anúncios). Pague com Pix ou tente de novo em instantes.</p>
+                <button type="button" data-tentar-cartao data-secundario><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#recarregar"></use></svg> Tentar de novo</button>
+              </div>
+              <div class="pagar-campos" data-campos-cartao>
+                <div class="campo pagar-campo-largo">
+                  <label id="rot-numero">Número do cartão</label>
+                  <div class="pagar-seguro-campo" id="mp-numero" data-campo-seguro aria-labelledby="rot-numero"></div>
+                  <span class="pagar-bandeira" data-bandeira hidden></span>
+                  <small class="pagar-campo-erro" data-erro-numero></small>
+                </div>
+                <div class="campo">
+                  <label id="rot-validade">Validade</label>
+                  <div class="pagar-seguro-campo" id="mp-validade" data-campo-seguro aria-labelledby="rot-validade"></div>
+                  <small class="pagar-campo-erro" data-erro-validade></small>
+                </div>
+                <div class="campo">
+                  <label id="rot-cvv">Código de segurança</label>
+                  <div class="pagar-seguro-campo" id="mp-cvv" data-campo-seguro aria-labelledby="rot-cvv"></div>
+                  <small class="pagar-campo-erro" data-erro-cvv></small>
+                </div>
+                <div class="campo pagar-campo-largo">
+                  <label for="cartao-nome">Nome impresso no cartão</label>
+                  <input type="text" id="cartao-nome" name="nome" autocomplete="cc-name" maxlength="60" placeholder="Como está no cartão" required>
+                </div>
+                <div class="campo">
+                  <label for="cartao-documento">CPF ou CNPJ do titular</label>
+                  <input type="text" id="cartao-documento" name="documento" inputmode="numeric" maxlength="18" placeholder="000.000.000-00" required>
+                </div>
+                <div class="campo" data-linha-parcelas>
+                  <label for="cartao-parcelas">Parcelas</label>
+                  <select id="cartao-parcelas" name="parcelas" disabled><option value="1">Digite o número do cartão</option></select>
+                </div>
+              </div>
+              <p class="pagar-form-erro" data-erro role="alert"></p>
+              <button type="submit" class="pagar-enviar" data-primario><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg> <span>Pagar <span data-valor></span></span></button>
+              <p class="pagar-nota-cartao"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg><span>Número, validade e código do cartão são criptografados e vão direto para o processador. A CMK não vê nem guarda.</span></p>
+            </form>
+
+          </section>
+        </div>
+
+        <div id="pagar-carregando" class="pagar-carregando"></div>
+        <div id="pagar-resultado" class="pagar-resultado" tabindex="-1" hidden></div>
+        <div id="pagar-sem-plataforma" class="pagar-sem-plataforma" hidden>
+          <p>O pagamento na plataforma não está disponível agora. Você pode pagar com Pix, cartão ou boleto na tela do Mercado Pago, e volta para cá no fim.</p>
+          <button type="button" id="pagar-mp-principal" data-primario><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#externo"></use></svg> Pagar pelo Mercado Pago</button>
+        </div>
       </div>
 
       <aside class="coluna-lateral" aria-label="Resumo do pedido e segurança">
         <section class="pagar-resumo" aria-labelledby="titulo-resumo">
           <h2 id="titulo-resumo">Resumo do pedido</h2>
-          <p class="pagar-descricao" id="pagar-descricao"></p>
+          <div class="pagar-item">
+            <span class="pagar-item-ic"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#projetos"></use></svg></span>
+            <span><strong id="pagar-descricao"></strong><small>Projeto CMKCOGIT</small></span>
+          </div>
           <div id="bloco-cupom" class="etapa-pag-bloco"></div>
+          <p class="pagar-metodo-escolhido" data-metodo-escolhido></p>
         </section>
         <section aria-labelledby="titulo-seguranca">
-          <h2 id="titulo-seguranca">Pagamento protegido</h2>
+          <h2 id="titulo-seguranca">Compra protegida</h2>
           <ul class="lista-widget pagar-selos" data-livre>
-            <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg><span><strong>Dados do cartão protegidos</strong><small>Vão direto para o Mercado Pago. A CMK não vê nem guarda.</small></span></span></li>
+            <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#seguranca"></use></svg><span><strong>Dados criptografados</strong><small>Pagamento processado com a segurança do Mercado Pago.</small></span></span></li>
             <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#aprovar"></use></svg><span><strong>Confirmação automática</strong><small>Pagou, a plataforma confirma e libera o seu projeto.</small></span></span></li>
             <li><span class="widget-item"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#recarregar"></use></svg><span><strong>Reembolso pela plataforma</strong><small><button type="button" class="botao-texto" id="ver-politica">Ver como funciona o reembolso</button></small></span></span></li>
           </ul>
@@ -88,6 +159,7 @@
           <h2 id="titulo-ajuda">Precisa de ajuda?</h2>
           <a id="falar-conosco" class="widget-whatsapp" href="#" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true" focusable="false"><use href="/assets/icons/bi.svg#whatsapp"></use></svg>
             <span>Falar com a equipe<small>Dúvidas sobre o pagamento.</small></span></a>
+          <p class="pagar-alternativa" id="linha-pagar-mp"><button type="button" class="botao-texto" id="pagar-mp">Prefere pagar pelo site do Mercado Pago?</button></p>
         </section>
       </aside>
     </div>
@@ -97,6 +169,6 @@
   <script src="/config.js"></script>
   <script src="js/app.js?v=4e6d35bfd4"></script>
   <script src="js/reembolso.js?v=8ef3b6fa57"></script>
-  <script src="js/pagar.js?v=e05cb02dc0"></script>
+  <script src="js/pagar.js?v=bf7aa695e0"></script>
 </body>
 </html>
