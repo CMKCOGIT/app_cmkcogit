@@ -5,9 +5,10 @@
 //      node tools/versionar.mjs --check  (só confere; usado pelo npm test)
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 
-const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const conferir = process.argv.includes('--check');
 const REF = /((?:href|src)=")(\/?)((?:css|js)\/[\w.-]+\.(?:css|js))(?:\?v=[\w]+)?(")/g;
 const hashes = new Map();

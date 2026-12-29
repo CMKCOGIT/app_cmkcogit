@@ -8,8 +8,9 @@
 //      node tools/seo.mjs --check  (só confere; usado pelo npm test)
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const conferir = process.argv.includes('--check');
 const APP = 'https://app.cmkcogit.com.br';
 const SITE = 'https://www.cmkcogit.com.br';

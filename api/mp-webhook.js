@@ -1,5 +1,5 @@
 // POST /api/mp-webhook   (chamado pelo Mercado Pago)
-// Nunca confia no corpo da notificação: valida a assinatura (quando enviada),
+// Nunca confia no corpo da notificação: exige a assinatura (com MP_WEBHOOK_SECRET),
 // busca o pagamento na API do Mercado Pago e só então aplica no banco.
 //
 // Painel do Mercado Pago > Suas integrações > (aplicação) > Webhooks:
@@ -34,29 +34,33 @@ export default async function handler(req, res) {
   const dataId = String(url.searchParams.get('data.id') || (corpo.data && corpo.data.id) || url.searchParams.get('id') || '');
   if (tipo !== 'payment' || !/^\d{1,30}$/.test(dataId)) return responder(res, 200, 'ignorado');
 
-  // assinatura: se o Mercado Pago mandou, tem que bater
+  // assinatura: com MP_WEBHOOK_SECRET configurado, notificação sem assinatura
+  // ou com assinatura errada é recusada antes de qualquer consulta ou gravação.
   const segredo = process.env.MP_WEBHOOK_SECRET;
   const xSignature = req.headers['x-signature'];
-  if (segredo && xSignature) {
-    const ok = assinaturaValida({ segredo, xSignature, xRequestId: req.headers['x-request-id'], dataId });
+  if (segredo) {
+    const ok = !!xSignature && assinaturaValida({ segredo, xSignature, xRequestId: req.headers['x-request-id'], dataId });
     if (!ok) {
-      registrarErro('mp-webhook', 'assinatura inválida para data.id ' + dataId);
+      registrarErro('mp-webhook', (xSignature ? 'assinatura inválida' : 'sem assinatura') + ' para data.id ' + dataId);
       return responder(res, 401, 'assinatura inválida');
     }
+  } else {
+    registrarErro('mp-webhook:config', 'MP_WEBHOOK_SECRET não configurado: notificação aceita sem assinatura');
   }
 
   let db;
   try { db = criarDb(); } catch (e) { registrarErro('mp-webhook:config', e); return responder(res, 500, 'configuração'); }
 
   try {
+    // resposta sempre 'ok': quem chama não fica sabendo o estado do pagamento
     const mp = await buscarPagamento(dataId);
-    if (!mp) return responder(res, 200, 'pagamento inexistente'); // "simular" do painel usa id fictício
+    if (!mp) return responder(res, 200, 'ok'); // "simular" do painel usa id fictício
 
     const ref = String(mp.external_reference || '');
-    if (!UUID.test(ref)) return responder(res, 200, 'sem referência');
+    if (!UUID.test(ref)) return responder(res, 200, 'ok');
 
-    const resultado = await aplicarNoBanco(db, ref, mp, 'webhook');
-    return responder(res, 200, String(resultado));
+    await aplicarNoBanco(db, ref, mp, 'webhook');
+    return responder(res, 200, 'ok');
   } catch (e) {
     registrarErro('mp-webhook', e);
     return responder(res, 500, 'tente novamente'); // o Mercado Pago reenvia

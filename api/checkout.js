@@ -16,10 +16,11 @@
 // (As ações de cupom ficam aqui porque o plano Hobby da Vercel aceita só 12 arquivos em api/.)
 import { criarDb } from '../lib/supabase.js';
 import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarErro, UUID, urlApp, urlPublica } from '../lib/http.js';
-import { criarPreferencia, linkDaPreferencia, ErroPagamento, montarPagamento, criarPagamento, cancelarPagamentoMp, dadosParaCliente, buscarPagamento, aplicarNoBanco, buscarPorReferencia } from '../lib/mercadopago.js';
+import { criarPreferencia, linkDaPreferencia, ErroPagamento, montarPagamento, criarPagamento, cancelarPagamentoMp, dadosParaCliente, buscarPagamento, aplicarNoBanco, buscarPorReferencia, invalidarNoMp, PENDENTES_MP } from '../lib/mercadopago.js';
 import { texto } from '../lib/selecao.js';
 import { blackVencida } from '../lib/black-config.js';
 import { ErroCupom, aplicarCupom, removerCupom, conferirCupom, resumoCobranca, trocarBase, baseDaCobranca, regraDosCupons, aplicarCupomDoSite } from '../lib/cupons.js';
+import { reservarTentativaCupom, MSG_MUITAS_TENTATIVAS } from '../lib/limites.js';
 
 const ACOES = ['pagar', 'resumo', 'aplicar_cupom', 'remover_cupom', 'pagar_plataforma'];
 
@@ -86,14 +87,24 @@ export default async function handler(req, res) {
 
     // ---- cupom de desconto (etapa de pagamento) ----
     if (acao === 'aplicar_cupom') {
-      pag = await aplicarCupom(db, pag, corpo.codigo);
-      await descartarPendente(db, pag); // Pix/boleto gerado com o valor antigo deixa de valer
+      const tentativa = await reservarTentativaCupom(db, 'usuario:' + usuario.id);
+      if (tentativa.bloqueado) return json(res, 429, { ok: false, codigo: 'muitas_tentativas', erro: MSG_MUITAS_TENTATIVAS });
+      const antes = pag;
+      try {
+        pag = await aplicarCupom(db, pag, corpo.codigo);
+        await tentativa.acertou();
+      } catch (e) {
+        if (!(e instanceof ErroCupom && e.codigo === 'cupom_invalido')) await tentativa.acertou(); // só código errado conta
+        throw e;
+      }
+      if (Number(pag.valor) !== Number(antes.valor)) await invalidarNoMp(antes); // link e Pix/boleto com o valor antigo deixam de valer
       return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom ' + pag.cupom_codigo + ' aplicado com sucesso!' });
     }
     if (acao === 'remover_cupom') {
+      const antes = pag;
       const removido = pag.cupom_id;
       pag = await removerCupom(db, pag);
-      await descartarPendente(db, pag);
+      if (Number(pag.valor) !== Number(antes.valor)) await invalidarNoMp(antes);
       // o cliente tirou o cupom que veio do site: ele não volta sozinho (sql/41)
       if (sol && sol.cupom_codigo && !sol.cupom_removido_em && removido && removido === sol.cupom_id) {
         await db.atualizar('solicitacoes', { id: 'eq.' + sol.id }, { cupom_removido_em: new Date().toISOString() });
@@ -101,8 +112,10 @@ export default async function handler(req, res) {
       return json(res, 200, { ok: true, ...resumoCobranca(pag), aviso: 'Cupom removido.' });
     }
     // o cupom aplicado ainda vale? (o admin pode ter desativado, excluído ou mudado o %)
+    const antesDeConferir = pag;
     const conferido = await conferirCupom(db, pag);
     pag = conferido.pag;
+    if (conferido.aviso) await invalidarNoMp(antesDeConferir);
     if (acao === 'resumo') {
       // regra dos cupons (10% / 20% pela faixa de valor) para a tela explicar antes de o cliente digitar
       const aviso = conferido.aviso || doSite.aviso;
@@ -116,6 +129,15 @@ export default async function handler(req, res) {
     if (conferido.aviso) {
       // o valor mudou: o cliente confere antes de ir para o Mercado Pago
       return json(res, 409, { ok: false, codigo: 'cupom_alterado', erro: conferido.aviso, ...resumoCobranca(pag) });
+    }
+
+    // a CMK pode ter mudado o valor ou reaberto a análise enquanto esta chamada rodava: confere de novo
+    // antes de criar o link ou o pagamento (o banco confere mais uma vez ao confirmar: sql/43)
+    if (sol) {
+      const agora = await db.um('solicitacoes', { select: 'status,valor_final', id: 'eq.' + sol.id });
+      if (!agora || agora.status !== 'aguardando_pagamento' || Number(agora.valor_final) !== baseDaCobranca(pag)) {
+        return json(res, 409, { ok: false, codigo: 'valor_alterado', erro: 'A CMK acabou de atualizar esta solicitação. Recarregue a página para ver o valor atual.' });
+      }
     }
 
     // Black: o link vence junto com o prazo de pagamento do pedido (e nunca depois das 72 h de sempre)
@@ -188,9 +210,12 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
     let saiu = null;
     if (baseDaCobranca(pag) !== Number(s.valor_final)) {
       // admin mudou o valor: atualiza (recalculando o cupom, se houver) e descarta o link antigo
+      const antes = pag;
       const cupomAntes = pag.cupom_codigo;
       pag = await trocarBase(db, pag, s.valor_final);
-      if (cupomAntes && pag && !pag.cupom_codigo) {
+      if (!pag) throw new ErroCupom(409, 'A cobrança mudou. Atualize a página e tente de novo.', 'cobranca_mudou');
+      await invalidarNoMp(antes);
+      if (cupomAntes && !pag.cupom_codigo) {
         saiu = { pag, aviso: `O cupom ${cupomAntes} não se aplica ao novo valor: com o desconto, ficaria abaixo do mínimo de R$ 1,00 para pagamento.`, tipo: 'erro' };
       }
     }
@@ -224,14 +249,12 @@ async function cobrancaDaSolicitacao(db, s, clienteId) {
 // ---------------------------------------------------------------------
 // Pagamento dentro da plataforma (pagar.html + Payment Brick do Mercado Pago)
 // ---------------------------------------------------------------------
-const PENDENTES = ['pending', 'in_process', 'authorized'];
-
 // Pix/boleto/cartão em análise já criado para esta cobrança e ainda não pago (ou null)
 async function pendenteNoMp(db, pag) {
-  if (!pag || pag.status !== 'pendente' || !PENDENTES.includes(pag.mp_ultimo_status) || !pag.mp_ultimo_payment_id) return null;
+  if (!pag || pag.status !== 'pendente' || !PENDENTES_MP.includes(pag.mp_ultimo_status) || !pag.mp_ultimo_payment_id) return null;
   let mp;
   try { mp = await buscarPagamento(pag.mp_ultimo_payment_id); } catch (e) { registrarErro('checkout:pendente', e); return null; }
-  if (!mp || String(mp.external_reference) !== pag.id || !PENDENTES.includes(mp.status)) return null;
+  if (!mp || String(mp.external_reference) !== pag.id || !PENDENTES_MP.includes(mp.status)) return null;
   const vencido = mp.date_of_expiration && Date.parse(mp.date_of_expiration) < Date.now();
   // gerado com outro valor (cupom, valor mudou) ou vencido: não vale mais
   if (vencido || Math.round(Number(mp.transaction_amount) * 100) !== Math.round(Number(pag.valor) * 100)) {
@@ -239,17 +262,6 @@ async function pendenteNoMp(db, pag) {
     return null;
   }
   return mp;
-}
-
-// cancela no Mercado Pago o Pix/boleto em aberto desta cobrança (o cliente mudou o valor ou a forma)
-async function descartarPendente(db, pag) {
-  if (!pag || !PENDENTES.includes(pag.mp_ultimo_status) || !pag.mp_ultimo_payment_id) return;
-  try {
-    const mp = await buscarPagamento(pag.mp_ultimo_payment_id);
-    if (mp && mp.status === 'pending' && ['bank_transfer', 'ticket'].includes(mp.payment_type_id)) await cancelarPagamentoMp(mp.id);
-  } catch (e) {
-    registrarErro('checkout:descartar', e);
-  }
 }
 
 async function pagarNaPlataforma(res, db, { pag, corpo, usuario, perfil, documento, prazoBlack }) {

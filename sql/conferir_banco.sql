@@ -141,7 +141,17 @@ with item(arquivo, o_que, nome) as (values
   ('42_reembolsos', 'índice', 'uq_reembolso_aberto'),
   ('42_reembolsos', 'política', 'reembolsos_select'),
   ('42_reembolsos', 'gatilho', 'trg_notificar_reembolso'),
-  ('42_reembolsos', 'gatilho', 'trg_fechar_reembolso_estornado')
+  ('42_reembolsos', 'gatilho', 'trg_fechar_reembolso_estornado'),
+  -- 43 a 45 segurança (auditoria)
+  ('43_seguranca_cobrancas', 'gatilho', 'trg_funcionalidade_mudou'),
+  ('44_seguranca_permissoes', 'restrição', 'profiles_telefone_check'),
+  ('44_seguranca_permissoes', 'função', 'envio_dentro_do_limite'),
+  ('44_seguranca_permissoes', 'gatilho', 'trg_arquivos_limite_cliente'),
+  ('44_seguranca_permissoes', 'gatilho', 'trg_mensagem_mudou_no_sino'),
+  ('44_seguranca_permissoes', 'gatilho', 'trg_tarefa_so_para_admin'),
+  ('45_seguranca_limites', 'gatilho', 'trg_solicitacoes_limite_hora'),
+  ('45_seguranca_limites', 'função', 'cupom_reservar_tentativa'),
+  ('45_seguranca_limites', 'coluna', 'jornadas.gerando_em')
 ),
 estrutura as (
   select i.arquivo, i.o_que, i.nome,
@@ -184,12 +194,23 @@ dados as (
        'select exists (select 1 from information_schema.columns where table_schema = ''public'' and table_name = ''solicitacoes'' and column_name = ''codigo'' and column_default like ''%PLN-%'') as ok'),
       ('17_codigo_plano', 'dados', 'nenhuma solicitação com código SOL antigo', 'public.solicitacoes',
        'select not exists (select 1 from public.solicitacoes where codigo like ''SOL-%'') as ok'),
-      ('36_cupons', 'dados', 'cupons EJNPODJOVENS e AQUIRP cadastrados', 'public.cupons',
-       'select (select count(*) from public.cupons where codigo in (''EJNPODJOVENS'', ''AQUIRP'')) = 2 as ok'),
       ('37_codigos_cupons', 'dados', 'cupons antigos AQRP10 e PODEJOVENS10 não existem mais', 'public.cupons',
        'select not exists (select 1 from public.cupons where codigo in (''AQRP10'', ''PODEJOVENS10'')) as ok'),
-      ('38_cupons_faixa_valor', 'dados', 'AQUIRP e EJNPODJOVENS: 10% abaixo de R$ 1.000 e 20% a partir de R$ 1.000', 'public.cupons',
-       'select (select count(*) from public.cupons where codigo in (''AQUIRP'', ''EJNPODJOVENS'') and percentual = 10 and valor_faixa = 1000 and percentual_faixa = 20) = 2 as ok')
+      -- 43 a 45: funções e políticas que substituem versões antigas (rodar de novo um arquivo antigo desfaz a correção)
+      ('43_seguranca_cobrancas', 'função', 'aplicar_pagamento_mp confere o valor aprovado', 'public.pagamentos',
+       'select exists (select 1 from pg_proc where proname = ''aplicar_pagamento_mp'' and prosrc like ''%s.valor_final, 2)%'') as ok'),
+      ('43_seguranca_cobrancas', 'função', 'assinatura_ao_pagar volta o período estornado', 'public.assinaturas',
+       'select exists (select 1 from pg_proc where proname = ''assinatura_ao_pagar'' and prosrc like ''%reembolsado%'') as ok'),
+      ('43_seguranca_cobrancas', 'função', 'registrar_cobrancas_cartao confere a assinatura do Mercado Pago', 'public.assinaturas',
+       'select count(*) = 1 and bool_and(prosrc like ''%p_preapproval_id%'') as ok from pg_proc where proname = ''registrar_cobrancas_cartao'''),
+      ('44_seguranca_permissoes', 'permissão', 'somar_dias_uteis e preparar_quadro fora da API', 'public.quadros',
+       'select not has_function_privilege(''anon'', ''public.somar_dias_uteis(date,int)'', ''execute'') and not has_function_privilege(''authenticated'', ''public.preparar_quadro(uuid)'', ''execute'') as ok'),
+      ('44_seguranca_permissoes', 'política', 'orçamento da jornada lido direto só pelo admin', 'public.jornada_orcamentos',
+       'select exists (select 1 from pg_policies where policyname = ''jornada_orcamentos_select'' and qual not like ''%cliente_id%'') as ok'),
+      ('44_seguranca_permissoes', 'política', 'arquivo do cliente só na pasta dele', 'public.arquivos',
+       'select exists (select 1 from pg_policies where policyname = ''arquivos_insert_cliente'' and with_check like ''%storage_path%'') as ok'),
+      ('44_seguranca_permissoes', 'política', 'site personalizado só da versão em análise ou da próxima', 'public.solicitacoes',
+       'select exists (select 1 from pg_policies where policyname = ''personalizacao_storage_insert'' and with_check like ''%pode_enviar_personalizacao%'') as ok')
     ) as d(arquivo, o_que, nome, tabela, consulta)
 ),
 tudo as (

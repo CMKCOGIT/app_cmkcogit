@@ -33,7 +33,7 @@
   <link rel="preload" href="/assets/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/tokens.css?v=5e53ecee61">
-  <link rel="stylesheet" href="/css/plataforma.css?v=565fa07c23">
+  <link rel="stylesheet" href="/css/plataforma.css?v=4cec2aa9cd">
   <link rel="stylesheet" href="/css/identidade.css?v=e5597eeeb4">
 </head>
 <body class="app">
@@ -52,6 +52,12 @@
 
     <p id="aviso" role="status"></p>
     <p id="erro" role="alert"></p>
+    <section id="confirmar-envio" class="aviso-destaque" aria-labelledby="titulo-confirmar" hidden>
+      <h2 id="titulo-confirmar">Confirme a sua solução</h2>
+      <p>Confira o que veio do site. A solicitação só vai para a equipe da CMK depois que você confirmar.</p>
+      <div id="confirmar-envio-resumo"></div>
+      <p class="pagina-acoes"><button type="button" id="btn-confirmar-envio" data-primario>Confirmar envio</button> <button type="button" id="btn-descartar-envio" data-secundario>Descartar</button></p>
+    </section>
     <p id="tentar-de-novo" hidden><button type="button" id="btn-tentar">Tentar salvar de novo</button></p>
 
     <div class="pagina-grade">
@@ -105,8 +111,8 @@
 
   <script src="js/vendor/supabase-2.45.4.min.js"></script>
   <script src="/config.js"></script>
-  <script src="js/app.js?v=4e6d35bfd4"></script>
-  <script src="js/personalizacao.js?v=bd50dec92b"></script>
-  <script src="js/continuar.js?v=9b46805b72"></script>
+  <script src="js/app.js?v=a4d2770d50"></script>
+  <script src="js/personalizacao.js?v=0568d60d1a"></script>
+  <script src="js/continuar.js?v=cddb4c0e0d"></script>
 </body>
 </html>

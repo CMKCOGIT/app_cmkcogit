@@ -43,6 +43,7 @@ function filtrar(linhas, params) {
     if (['select', 'limit', 'order'].includes(k)) return true;
     const [op, ...resto] = v.split('.');
     if (op === 'eq') return String(l[k]) === resto.join('.');
+    if (op === 'is') return l[k] == null;
     throw new Error('operador não simulado: ' + op);
   }));
   if (params.get('limit')) r = r.slice(0, Number(params.get('limit')));
@@ -243,4 +244,16 @@ test('Black: validar a Conversão depois da Black mantém o preço da Black (at�
   const vencido = criar(servicos, { status: 'em_validacao', valor_final: null, promo: 'black-2026', promo_pedido_em: '2026-11-27T12:00:00-03:00', promo_pagar_ate: '2026-11-27T23:59:59-03:00' });
   const r2 = await admin({ acao: 'simular', solicitacao_id: vencido.id, itens: itensDe(vencido) });
   assert.equal(r2.json.valor, Date.now() <= Date.parse('2026-11-27T23:59:59-03:00') ? 1490 : 1790);
+});
+
+test('aprovar com outro valor uma cobrança com cupom: valor original, desconto e valor mudam juntos', async () => {
+  const s = criar([{ id: 'landing-page', modelo: 'modelos-prontos' }]);
+  banco.cupons = [{ id: 'cup', codigo: 'AQUIRP', percentual: 10, valor_faixa: 1000, percentual_faixa: 20, ativo: true }];
+  banco.pagamentos.push({ id: 'pg', solicitacao_id: s.id, status: 'pendente', valor: 540, valor_original: 600, desconto_valor: 60, cupom_codigo: 'AQUIRP', cupom_id: 'cup', cupom_percentual: 10, link_pagamento: 'x', mp_preference_id: 'y' });
+  const r = await admin({ acao: 'aprovar', solicitacao_id: s.id, valor_final: 1200, itens: itensDe(s) });
+  assert.equal(r.status, 200);
+  const { valor, valor_original, desconto_valor, cupom_percentual, link_pagamento, mp_preference_id } = banco.pagamentos[0];
+  assert.deepEqual({ valor, valor_original, desconto_valor, cupom_percentual, link_pagamento, mp_preference_id },
+    { valor: 960, valor_original: 1200, desconto_valor: 240, cupom_percentual: 20, link_pagamento: null, mp_preference_id: null });
+  assert.equal(banco.notificacoes[0].tipo, 'solicitacao_aprovada'); // o cliente é avisado
 });

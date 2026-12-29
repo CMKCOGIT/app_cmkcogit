@@ -12,6 +12,10 @@
 -- Rode depois do 37. Pode rodar de novo sem problema.
 -- =====================================================================
 
+-- A regra das parcerias só é gravada quando as colunas nascem: rodar de novo não desfaz o que a equipe mudou.
+select set_config('cmk.faixa_nova', (not exists (
+  select 1 from information_schema.columns where table_schema = 'public' and table_name = 'cupons' and column_name = 'valor_faixa'))::text, false);
+
 alter table public.cupons add column if not exists valor_faixa      numeric(12,2);
 alter table public.cupons add column if not exists percentual_faixa numeric(5,2);
 
@@ -23,7 +27,8 @@ alter table public.cupons add constraint cupons_faixa_check check (
 
 update public.cupons
    set percentual = 10, valor_faixa = 1000, percentual_faixa = 20
- where codigo in ('AQUIRP', 'EJNPODJOVENS');
+ where codigo in ('AQUIRP', 'EJNPODJOVENS')
+   and current_setting('cmk.faixa_nova', true) = 'true';
 
 -- o PostgREST (Supabase) passa a enxergar as colunas novas na hora
 notify pgrst, 'reload schema';

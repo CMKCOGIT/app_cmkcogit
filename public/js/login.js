@@ -61,6 +61,7 @@
     if (!email) return;
     ocupado(botaoReenviar, true, 'Reenviando...');
     const seg = await tokenCaptcha(capLogin);
+    marcarFluxoAuth();
     const { error } = await db.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina(), captchaToken: seg.captchaToken } });
     capLogin.usado();
     ocupado(botaoReenviar, false);
@@ -121,6 +122,7 @@
     if (!emailEnviado) return;
     ocupado(botaoReenviarCadastro, true, 'Reenviando...');
     const seg = await tokenCaptcha(capEnviado);
+    marcarFluxoAuth();
     const { error } = await db.auth.resend({ type: 'signup', email: emailEnviado, options: { emailRedirectTo: window.location.origin + '/' + proximaPagina(), captchaToken: seg.captchaToken } });
     capEnviado.usado();
     ocupado(botaoReenviarCadastro, false);
@@ -188,6 +190,11 @@
   if (!ERRO_RETORNO_AUTH && AVISO_RETORNO_AUTH) {
     history.replaceState(null, '', window.location.pathname);
     mensagem(textoAvisoRetornoAuth(AVISO_RETORNO_AUTH));
+  }
+  // Saiu com o servidor de login fora do ar: este navegador já não tem a sessão, os outros talvez tenham
+  if (new URLSearchParams(window.location.search).get('saida') === 'local') {
+    history.replaceState(null, '', window.location.pathname);
+    mensagem('Você saiu neste navegador. Não conseguimos avisar o servidor: outros aparelhos podem continuar conectados. Para encerrar todos, entre de novo e use "Sair de todos os aparelhos" em Meu perfil.');
   }
   try { sessionStorage.removeItem(CHAVE_MODO_GOOGLE); } catch (_) {}
 
@@ -261,6 +268,8 @@
       return mensagem('Sem conexão. Verifique sua internet e tente novamente.', true);
     }
     try { sessionStorage.setItem(CHAVE_MODO_GOOGLE, modo); } catch (_) {}
+    marcarFluxoAuth();
+    if (pendente) confirmarPendente(); // o resumo está nesta tela
     const { error } = await db.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -298,6 +307,7 @@
       if (String(error.message).toLowerCase().includes('email not confirmed')) mostrarReenviar(email);
       return;
     }
+    if (pendente) confirmarPendente(); // o resumo está nesta tela
     telaCarregando('Entrando na plataforma...');
     window.location.href = proximaPagina();
   });
@@ -320,6 +330,7 @@
     ocupado(botao, true);
     mensagem('Criando conta...');
     const seg = await tokenCaptcha(capCadastro);
+    marcarFluxoAuth();
 
     const { data, error } = await db.auth.signUp({
       email,
@@ -341,6 +352,7 @@
       ocupado(botao, false);
       return mensagem('Este e-mail já tem conta. Use "Entrar" (ou "Continuar com Google", se criou a conta pelo Google). Esqueceu a senha? Use "Esqueci minha senha".', true);
     }
+    if (pendente) confirmarPendente(); // o resumo está nesta tela
     if (!data.session) {
       // confirmação de e-mail ligada no Supabase: troca o formulário pela tela "Confirme seu e-mail"
       ocupado(botao, false);
@@ -359,6 +371,7 @@
     ocupado(botao, true, 'Enviando...');
     mensagem('Enviando o link...');
     const seg = await tokenCaptcha(capLogin);
+    marcarFluxoAuth();
     const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/redefinir-senha.html', captchaToken: seg.captchaToken });
     capLogin.usado();
     ocupado(botao, false);

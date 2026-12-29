@@ -6,8 +6,9 @@
 // (o id do símbolo é o NOME DO CONCEITO, não o do ícone: troque o desenho no JSON sem mexer nas páginas)
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pasta = process.argv[2];
 if (!pasta || !fs.existsSync(pasta)) { console.error('Informe a pasta icons/ do pacote bootstrap-icons.'); process.exit(1); }
 const { icones } = JSON.parse(fs.readFileSync(path.join(raiz, 'public/assets/icons/icones.json'), 'utf8'));

@@ -200,3 +200,16 @@ test('Groq: modelo aposentado tenta o próximo; limite (429) cai para o Gemini',
   assert.equal(r.status, 429);
   assert.equal(r.json.codigo, 'ia_limite');
 });
+
+test('sugerir: conversa direta entre outros dois admins não é lida (404); quem participa e o grupo da equipe, sim', async () => {
+  const OUTRO = 'eeeeeeee-0000-4000-8000-000000000005';
+  banco.mensagens.forEach((m) => { m.interna = false; });
+  Object.assign(banco.conversas[0], { tipo: 'equipe', cliente_id: null, membros: [OUTRO, CLI] });
+  const pedir = () => chamar('tok-adm', { acao: 'sugerir', conversa_id: CONV });
+  assert.equal((await pedir()).status, 404);
+  assert.equal(pedidosGemini.length, 0);
+  banco.conversas[0].membros = [OUTRO, ADM];
+  assert.equal((await pedir()).status, 200);
+  banco.conversas[0].membros = null;
+  assert.equal((await pedir()).status, 200);
+});

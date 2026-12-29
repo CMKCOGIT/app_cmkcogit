@@ -201,6 +201,17 @@ Não precisa de `npm install`: o projeto não tem dependências. Requer Node.js 
    da CMK e reembolso" mais abaixo): cria a tabela `reembolsos` (protocolo REE-2026-0001), os avisos no sino e o gatilho
    que fecha o pedido quando a cobrança é estornada.
 
+24. **Segurança (auditoria):** rode, nesta ordem, `43_seguranca_cobrancas.sql`, `44_seguranca_permissoes.sql` e
+   `45_seguranca_limites.sql`. O app funciona antes e depois deles, mas as correções do banco só valem depois de rodar.
+   - **43:** o pagamento só é aceito pelo valor aprovado hoje (link antigo vai para revisão); contestação avisa a equipe;
+     renovação estornada volta o período; compra estornada cancela o plano; cobrança de funcionalidade acompanha o catálogo.
+     **Ao rodar, cobranças de funcionalidade em aberto com preço antigo passam ao preço atual.**
+   - **44:** funções internas fora da API, limites de envio de arquivos, dados internos do orçamento da Jornada só para o
+     admin. **Telefones que não têm de 10 a 13 números são apagados do perfil.**
+   - **45:** limite de solicitações por hora e de tentativas de cupom; uma geração de orçamento da Jornada por vez.
+   Não rode de novo o `09`, `11`, `19`, `20`, `25`, `26`, `27`, `30`, `31` ou `33` depois deles: esses arquivos trazem as
+   versões antigas das mesmas funções e políticas. Se rodar, rode o 43, o 44 e o 45 em seguida (`conferir_banco.sql` acusa).
+
 **O banco está atualizado?** Rode `sql/conferir_banco.sql` no SQL Editor (só leitura, não altera nada).
 A primeira linha diz **TUDO CERTO** ou lista o que **FALTA** e qual arquivo rodar.
 
@@ -280,13 +291,23 @@ no `.env.local` e reinicie. Sem isso, a confirmação funciona pela volta/botão
 1. Crie um repositório (ex.: `cmkcogit-app`) e envie esta pasta (o `.env.local` fica de fora pelo `.gitignore`).
 2. vercel.com → **Add New → Project** → importe o repositório. Framework: **Other**. Não precisa de
    comando de build (o `vercel.json` já define a pasta `public`).
-3. **Settings → Environment Variables** (Production e Preview): as mesmas do `.env.example`, com
-   `APP_URL=https://app.cmkcogit.com.br`. Em produção use o Access Token da sua conta **real**.
+3. **Settings → Environment Variables**, só em **Production**: as mesmas do `.env.example`, com
+   `APP_URL=https://app.cmkcogit.com.br` e o Access Token da sua conta **real**. Marque como *Sensitive* a
+   `SUPABASE_SERVICE_ROLE_KEY`, o `MP_ACCESS_TOKEN`, o `MP_WEBHOOK_SECRET` e o `CRON_SECRET`.
+   **Preview** precisa de valores próprios: outro projeto do Supabase (de teste) e o token de **teste** do Mercado Pago.
+   Cada branch vira um endereço de preview: com as chaves de produção, código não revisado teria acesso total aos dados dos
+   clientes e à conta do Mercado Pago. Sem um projeto de teste, deixe o Preview sem essas chaves e mantenha
+   **Settings → Deployment Protection** ligado.
+   O `vercel.json` (Content-Security-Policy) libera só o Supabase de produção (`elhcolbjwpbrvbuesrrq.supabase.co`): se
+   trocar de projeto, ou para o Preview falar com o de teste, ajuste o endereço lá.
 4. **Settings → Domains** → adicione `app.cmkcogit.com.br` e crie no seu DNS o registro que a Vercel
    indicar (normalmente `CNAME app → cname.vercel-dns.com`).
 5. Mercado Pago → sua aplicação → **Webhooks** (modo produção): URL
    `https://app.cmkcogit.com.br/api/mp-webhook`, evento **Pagamentos**. Copie a **assinatura secreta**
-   para `MP_WEBHOOK_SECRET` na Vercel e faça um novo deploy.
+   para `MP_WEBHOOK_SECRET` na Vercel e faça um novo deploy. Com ela preenchida, aviso **sem assinatura** ou com a
+   assinatura errada é recusado (401). Confira em Webhooks → **Simular notificação**: tem que responder 200. Se responder
+   401, o segredo da Vercel não é o da aplicação que está em `MP_ACCESS_TOKEN`. Enquanto isso os pagamentos ainda são
+   confirmados pela volta do checkout, pela página de pagamento e pela rotina diária.
 
 Cada `git push` na branch principal publica sozinho; cada branch/PR ganha uma URL de preview.
 
@@ -345,7 +366,10 @@ Não é preciso mudar variáveis de ambiente nem o `vercel.json`.
 
 - O valor cobrado vem sempre do banco (`catalogo_precos` / valor definido pelo admin); preço enviado pelo navegador é ignorado.
 - Confirmação só depois de consultar o pagamento na API do Mercado Pago, conferindo cobrança (`external_reference`), valor e moeda. Valor diferente não libera nada e fica registrado.
-- Webhook com assinatura `x-signature` validada quando enviada; avisos repetidos não duplicam nada.
+- Webhook com assinatura `x-signature` obrigatória (com `MP_WEBHOOK_SECRET`), resposta sempre `ok`; avisos repetidos não duplicam nada.
+- Site personalizado pelo cliente é limpo ao salvar e ao ler (`limparPersonalizacao` em `app.js`): links só http, https, mailto, tel e internos do site (`#contato`, `privacidade.html`); logotipo SVG vira PNG.
+- Sair apaga deste navegador a sessão (mesmo com o servidor de login fora do ar), a solução pendente, o site personalizado, os rascunhos de mensagem e a conversa com o Assistente IA.
+- Link com `#cfg=` ou com sessão na URL que não começou neste navegador só vale depois que a pessoa confirma.
 - RLS: cada cliente só vê o que é dele; cliente não cria/altera cobranças nem projetos; ninguém vira admin pelo cadastro (nem pelo Google).
 - Cadastro concluído só pelo banco (`concluir_cadastro`); o cliente só consegue alterar nome e telefone do próprio perfil.
 - A `service_role` e o token do Mercado Pago ficam só no servidor; `/config.js` entrega apenas a chave pública (anon).
@@ -353,7 +377,7 @@ Não é preciso mudar variáveis de ambiente nem o `vercel.json`.
 
 ## Observações
 
-- O `Content-Security-Policy` do `vercel.json` libera `*.supabase.co`. Se usar domínio próprio no Supabase, acrescente-o em `connect-src`.
+- O `Content-Security-Policy` do `vercel.json` libera só o projeto do Supabase de produção. Se trocar de projeto ou usar domínio próprio, ajuste em `connect-src`, `img-src` e `media-src` (nas duas regras: geral e `/pagar.html`).
 - O supabase-js é carregado do jsDelivr com versão fixa (`2.45.4`).
 
 ## Análise e aprovação da CMK antes do pagamento

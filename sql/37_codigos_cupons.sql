@@ -22,8 +22,4 @@ update public.cupons
 
 -- o código novo já existia (ex.: banco novo com o 36 atualizado): o antigo sai
 delete from public.cupons where codigo in ('AQRP10', 'PODEJOVENS10');
-
-insert into public.cupons (codigo, percentual, ativo, descricao) values
-  ('AQUIRP',       10, true, 'Parceria Aqui é Rio Preto'),
-  ('EJNPODJOVENS', 10, true, 'Parceria Pode Jovens')
-on conflict (codigo) do nothing;
+-- (não cadastra cupom: se a equipe excluiu ou renomeou um deles, ele não volta)

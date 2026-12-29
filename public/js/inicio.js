@@ -2,7 +2,7 @@
 // próximo passo, dicas de funcionalidades (com a oferta no topo) e suporte
 (async function () {
   // se chegou com uma solução pendente (ex.: confirmou o e-mail agora), vai salvá-la
-  if (lerPendente()) { window.location.replace('continuar.html'); return; }
+  if (pendenteConfirmada()) { window.location.replace('continuar.html'); return; }
 
   const perfil = await protegerPagina();
   if (!perfil) return;

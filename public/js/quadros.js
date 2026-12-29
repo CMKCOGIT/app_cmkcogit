@@ -1649,7 +1649,7 @@
   try { guardado = localStorage.getItem('cmk_quadro_atual'); } catch (_) {}
   const inicial = params.get('quadro') || guardado;
   const visao = params.get('visao') || (() => { try { return localStorage.getItem('cmk_quadro_visao'); } catch (_) { return null; } })();
-  if (visao && visao !== 'quadro') document.querySelector(`.qd-visoes [data-visao="${visao}"]`)?.click();
+  if (['lista', 'minhas'].includes(visao)) document.querySelector(`.qd-visoes [data-visao="${visao}"]`)?.click();
   await abrirQuadro(est.quadros.some((q) => q.id === inicial) ? inicial : est.quadros[0] && est.quadros[0].id, { manterCartao: true });
   if (params.get('cartao')) abrirCartao(params.get('cartao'));
 })();

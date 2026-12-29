@@ -61,7 +61,7 @@ function linhaDaConversa(m, clienteId) {
   return quem + assunto + ': ' + String(conteudo || '').replace(/\s+/g, ' ').slice(0, 500);
 }
 
-export async function montarPedido(db, corpo) {
+export async function montarPedido(db, corpo, usuarioId) {
   const acao = corpo.acao;
   const tom = TONS[corpo.tom] ? corpo.tom : 'profissional';
   const canal = corpo.canal === 'whatsapp' ? 'whatsapp' : 'plataforma';
@@ -70,7 +70,9 @@ export async function montarPedido(db, corpo) {
   if (acao === 'sugerir') {
     if (!UUID.test(corpo.conversa_id || '')) throw new ErroIA('pedido', 'Escolha uma conversa.', 400);
     const conversa = await db.um('conversas', { select: 'id,tipo,cliente_id,membros', id: 'eq.' + corpo.conversa_id });
-    if (!conversa) throw new ErroIA('pedido', 'Conversa não encontrada.', 404);
+    // conversa direta entre dois admins: só eles (mesma regra de pode_ver_conversa, sql/25)
+    const restrita = conversa && conversa.tipo === 'equipe' && Array.isArray(conversa.membros) && !conversa.membros.includes(usuarioId);
+    if (!conversa || restrita) throw new ErroIA('pedido', 'Conversa não encontrada.', 404);
     const [mensagens, cliente] = await Promise.all([
       db.select('mensagens', {
         select: 'autor_id,autor_nome,autor_papel,tipo,corpo,interna,anexo_nome,assunto,created_at',
@@ -138,7 +140,7 @@ export default async function handler(req, res) {
   try { corpo = await lerCorpo(req, 20000); } catch { return erro(res, 400, 'Requisição inválida.'); }
 
   try {
-    const pedido = await montarPedido(db, corpo || {});
+    const pedido = await montarPedido(db, corpo || {}, usuario.id);
     const dados = await gerarJson({ sistema: instrucoesSistema(pedido.canal), prompt: pedido.prompt, esquema: ESQUEMA, formatoJson: FORMATO_JSON });
     const sugestoes = normalizarSugestoes(dados);
     if (!sugestoes.length) return erro(res, 502, 'A IA não trouxe sugestões desta vez. Tente de novo.');

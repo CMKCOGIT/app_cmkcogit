@@ -52,6 +52,8 @@ function filtrar(linhas, params) {
     const [op, ...resto] = v.split('.');
     const val = resto.join('.');
     if (op === 'eq') return String(l[k]) === val;
+    if (op === 'is') return l[k] == null;
+    if (op === 'lt') return l[k] != null && String(l[k]) < val;
     if (op === 'in') return val.slice(1, -1).split(',').includes(String(l[k]));
     throw new Error('operador não simulado: ' + op);
   }));
@@ -306,6 +308,18 @@ test('falha da IA não grava orçamento', async () => {
   assert.equal((await chamar('tok-ana', { acao: 'gerar_orcamento', jornada_id: j.id })).status, 502);
   assert.equal(banco.jornada_orcamentos.length, 0);
   assert.equal(banco.jornadas[0].status, 'em_andamento');
+});
+
+test('orçamento: pedidos ao mesmo tempo chamam a IA uma vez só; geração esquecida há mais de 5 min não trava', async () => {
+  const j = await jornadaAprovada();
+  const r = await Promise.all([1, 2, 3, 4].map(() => chamar('tok-ana', { acao: 'gerar_orcamento', jornada_id: j.id })));
+  assert.deepEqual(r.map((x) => x.status).sort(), [200, 409, 409, 409]);
+  assert.equal(pedidosIA.length, 1);
+  assert.equal(banco.jornada_orcamentos.length, 1);
+  assert.equal(banco.jornadas[0].gerando_em, null); // liberada no fim
+
+  banco.jornadas[0].gerando_em = new Date(Date.now() - 6 * 60_000).toISOString();
+  assert.equal((await chamar('tok-adm', { acao: 'gerar_orcamento', jornada_id: j.id })).status, 200);
 });
 
 test('cabe no plano Hobby da Vercel: no máximo 12 funções em /api', async () => {

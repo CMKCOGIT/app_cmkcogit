@@ -1,7 +1,7 @@
 // assistente.js — Assistente IA da equipe (SÓ ADMIN): botão fixo em todas as telas do admin e
 // modal de chat estilo Claude/ChatGPT. Fala com /api/mensagens-ia?modo=assistente (o servidor confere se é admin,
 // aplica os limites e guarda a chave da Groq; nada disso fica no navegador).
-// Histórico: só nesta aba (sessionStorage). Ativado por montarMenu() em app.js: AssistenteIA.montar(perfil).
+// Histórico: só nesta aba e desta pessoa (sessionStorage; sair da conta apaga). Ativado por montarMenu() em app.js: AssistenteIA.montar(perfil).
 (function () {
   const CHAVE = 'cmk_assistente_v1';
   const MAX_CARACTERES = 4000;
@@ -13,8 +13,14 @@
   ];
   const est = { mensagens: [], gerando: null, perfil: null, montado: false, voltarFoco: null };
 
-  function carregar() { try { est.mensagens = JSON.parse(sessionStorage.getItem(CHAVE)).mensagens || []; } catch (_) { est.mensagens = []; } }
-  function salvar() { try { sessionStorage.setItem(CHAVE, JSON.stringify({ mensagens: est.mensagens.slice(-40) })); } catch (_) {} }
+  function carregar() {
+    est.mensagens = [];
+    try {
+      const h = JSON.parse(sessionStorage.getItem(CHAVE));
+      if (h && h.usuario === est.perfil.id) est.mensagens = h.mensagens || []; else sessionStorage.removeItem(CHAVE);
+    } catch (_) {}
+  }
+  function salvar() { try { sessionStorage.setItem(CHAVE, JSON.stringify({ usuario: est.perfil.id, mensagens: est.mensagens.slice(-40) })); } catch (_) {} }
 
   // ---------------------------------------------------------------
   // Markdown seguro (o texto é escapado ANTES de formatar; links só http/https)
@@ -26,8 +32,10 @@
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
       .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
       .replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
-      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<.,;:!?)])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+      // [texto](link) e link solto numa passada só: o segundo nunca mexe no href criado pelo primeiro
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s)("<>])+)\)|(^|[\s(])(https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<>)("])*(?!&quot;|&lt;|&gt;)[^\s<>)(".,;:!?])/g, (_, rotulo, link, antes, solto) => (rotulo !== undefined
+        ? `<a href="${link}" target="_blank" rel="noopener noreferrer">${rotulo}</a>`
+        : `${antes}<a href="${solto}" target="_blank" rel="noopener noreferrer">${solto}</a>`));
   }
   function markdown(fonte) {
     const linhas = esc(fonte || '').replace(/\r/g, '').split('\n');

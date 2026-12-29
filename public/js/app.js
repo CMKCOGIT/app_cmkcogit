@@ -60,7 +60,8 @@ function textoAvisoRetornoAuth(aviso) {
     return 'Primeiro link confirmado! Falta só o outro: por segurança, enviamos um link para o e-mail atual e outro para o novo. A troca acontece depois que você clicar nos dois.';
   }
   if (aviso.tipo === 'email_change') return 'E-mail alterado! A partir de agora, entre na plataforma com o novo e-mail.';
-  return aviso.mensagem;
+  // nunca o texto da URL: qualquer pessoa pode montar um link com uma mensagem falsa
+  return 'O link do e-mail foi aberto. Entre com a sua conta para continuar.';
 }
 // Erro na URL faz o supabase-js APAGAR a sessão aberta ao iniciar: clicar, logado, num link
 // de e-mail que não vale mais (ex.: de um pedido de troca anterior) deslogava a pessoa.
@@ -100,6 +101,34 @@ const TEXTO_ERRO_TEMPORARIO = 'Tivemos uma falha momentânea de conexão. Espere
 const TEXTO_ERRO_EMAIL_TEMPORARIO = 'Não conseguimos enviar o e-mail agora (falha momentânea). Espere alguns segundos e tente de novo.';
 const TEXTO_LINK_EMAIL_INVALIDO = 'Este link não vale mais: ele já foi usado, venceu ou é de um pedido de troca anterior (a cada novo pedido, só os links do e-mail mais recente funcionam). Confira o e-mail atual da conta abaixo e, se precisar, peça a troca de novo.';
 
+// ---------------------------------------------------------------------
+// Sessão que chega na URL (#access_token=...: volta do Google ou link de e-mail). O supabase-js troca a
+// sessão deste navegador por ela. Se o login não começou aqui (ex.: link mandado por outra pessoa),
+// a pessoa confirma de qual conta se trata antes de entrar; sem confirmar, a URL é limpa.
+// ---------------------------------------------------------------------
+const CHAVE_FLUXO_AUTH = 'cmk_fluxo_auth_v1';
+const VALIDADE_FLUXO_AUTH = 24 * 60 * 60 * 1000; // links de e-mail do Supabase valem até 24 h
+// Chame ao começar um login com Google ou pedir um e-mail (cadastro, senha nova, troca de e-mail)
+function marcarFluxoAuth() {
+  try { localStorage.setItem(CHAVE_FLUXO_AUTH, String(Date.now() + VALIDADE_FLUXO_AUTH)); } catch (_) {}
+}
+(function conferirSessaoDaUrl() {
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const token = hash.get('access_token');
+  if (!token) return;
+  let iniciadoAqui = false;
+  try { iniciadoAqui = Number(localStorage.getItem(CHAVE_FLUXO_AUTH)) > Date.now(); } catch (_) {}
+  if (iniciadoAqui) { try { localStorage.removeItem(CHAVE_FLUXO_AUTH); } catch (_) {} return; } // vale para uma volta só
+  let conta = null; // só para mostrar: quem valida o token é o Supabase
+  try {
+    const bytes = Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    conta = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (_) {}
+  const email = conta && typeof conta.email === 'string' ? conta.email.replace(/[\u0000-\u001F\u007F]/g, '').slice(0, 120) : '';
+  if (email && window.confirm('Este link entra na plataforma com a conta:\n\n' + email + '\n\nEsta conta é sua? Se você não reconhece este e-mail, clique em Cancelar.')) return;
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+})();
+
 const db = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -111,6 +140,89 @@ function esc(valor) {
   return String(valor ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+// ---------------------------------------------------------------------
+// Personalização: limpeza dos dados que o cliente envia (links, imagens, cores).
+// Usada ao salvar E ao ler: o envio passa pelo navegador do cliente, então quem lê
+// (equipe, editor do modelo, gerador do site) também limpa.
+// ---------------------------------------------------------------------
+const PERS_LINK_OK = /^(https?:\/\/|mailto:|tel:)/i;
+// Botões dos modelos também apontam para uma seção (#contato) ou página do próprio site (privacidade.html)
+const PERS_LINK_INTERNO = /^(#[\w-]*|[\w-]+\.html(#[\w-]*)?)$/;
+const PERS_IMG_OK = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+const PERS_SVG = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/;
+const PERS_COR_OK = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// Só http, https, mailto, tel e links internos do site. Qualquer outro valor (javascript:, data:, vbscript:...) vira vazio.
+function limparLinkPersonalizacao(valor) {
+  if (typeof valor !== 'string') return '';
+  const v = valor.trim();
+  // caracteres de controle e espaços internos no esquema são ignorados pelo navegador ("java\tscript:")
+  if (!v || /[\u0000-\u001F\u007F\s]/.test(v.split(':')[0]) || /[\u0000-\u001F\u007F]/.test(v)) return '';
+  return PERS_LINK_OK.test(v) || PERS_LINK_INTERNO.test(v) ? v : '';
+}
+function limparPersonalizacao(dados) {
+  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return null;
+  const d = { ...dados };
+  if (d.links && typeof d.links === 'object') {
+    d.links = Object.fromEntries(Object.entries(d.links).map(([k, v]) => [k, limparLinkPersonalizacao(v)]));
+  } else delete d.links;
+  if (d.imagens && typeof d.imagens === 'object') {
+    d.imagens = Object.fromEntries(Object.entries(d.imagens)
+      .filter(([, i]) => i && typeof i === 'object' && typeof i.src === 'string' && PERS_IMG_OK.test(i.src))
+      .map(([n, i]) => [n, { ...i, alt: typeof i.alt === 'string' ? i.alt : '' }]));
+  } else delete d.imagens;
+  if (d.cores && typeof d.cores === 'object') {
+    d.cores = Object.fromEntries(Object.entries(d.cores).filter(([, v]) => typeof v === 'string' && PERS_COR_OK.test(v)));
+  } else delete d.cores;
+  return d;
+}
+// O editor aceita logotipo em SVG, que pode carregar código. Em vez de perder a imagem, ela vira PNG
+// (desenhada pelo navegador dentro de um <img>, onde nada do SVG roda). Não deu: a imagem sai na limpeza.
+function svgParaPng(src) {
+  return new Promise((ok) => {
+    const img = new Image();
+    const prazo = setTimeout(() => ok(null), 8000);
+    img.onerror = () => { clearTimeout(prazo); ok(null); };
+    img.onload = () => {
+      clearTimeout(prazo);
+      try {
+        const l = img.naturalWidth || 512, a = img.naturalHeight || 512;
+        const escala = Math.min(1200 / Math.max(l, a), 8); // vetor pequeno ganha definição
+        const tela = document.createElement('canvas');
+        tela.width = Math.max(1, Math.round(l * escala));
+        tela.height = Math.max(1, Math.round(a * escala));
+        tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+        ok(tela.toDataURL('image/png'));
+      } catch (_) { ok(null); }
+    };
+    img.src = src;
+  });
+}
+// Converte os SVG e limpa. É a porta de entrada: use esta para tudo o que vem do cliente.
+async function prepararPersonalizacao(dados) {
+  if (!dados || typeof dados !== 'object' || !dados.imagens || typeof dados.imagens !== 'object') return limparPersonalizacao(dados);
+  const imagens = { ...dados.imagens };
+  for (const [n, i] of Object.entries(imagens)) {
+    if (i && typeof i.src === 'string' && PERS_SVG.test(i.src)) imagens[n] = { ...i, src: (await svgParaPng(i.src)) || '' };
+  }
+  return limparPersonalizacao({ ...dados, imagens });
+}
+// Baixa a personalização do Storage, limpa e entrega o JSON limpo como download (nunca o arquivo bruto).
+async function baixarPersonalizacaoLimpa(caminho, nomeArquivo) {
+  const { data, error } = await db.storage.from('arquivos').download(caminho);
+  if (error || !data) return false;
+  let dados;
+  try { dados = await prepararPersonalizacao(JSON.parse(await data.text())); } catch (_) { dados = null; }
+  if (!dados) return false;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nomeArquivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
 }
 function brl(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -517,19 +629,42 @@ function capturarCfgDaUrl() {
   const cfg = decodificarCfg(m[1]);
   history.replaceState(null, '', window.location.pathname + window.location.search);
   if (!cfg) return false;
-  salvarPendente(cfg);
+  // Qualquer página pode abrir um link com #cfg: nada vai para a conta antes de a pessoa confirmar.
+  // A solução que já esperava aqui (se for outra) volta se ela descartar a do link.
+  const atual = lerRegistroPendente();
+  const outra = atual && atual.cfg.ref !== cfg.ref ? atual : null;
+  gravarPendente({ cfg, expira: Date.now() + VALIDADE_PENDENTE, confirmada: false, ...(outra ? { anterior: { ...outra, anterior: undefined } } : {}) });
   return true;
 }
-function salvarPendente(cfg) {
-  try { localStorage.setItem(CHAVE_PENDENTE, JSON.stringify({ cfg, expira: Date.now() + VALIDADE_PENDENTE })); } catch (_) {}
+function gravarPendente(registro) {
+  try { localStorage.setItem(CHAVE_PENDENTE, JSON.stringify(registro)); } catch (_) {}
 }
-function lerPendente() {
+function lerRegistroPendente() {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_PENDENTE));
-    if (v && v.cfg && v.expira > Date.now()) return v.cfg;
+    if (v && v.cfg && v.expira > Date.now()) return v;
   } catch (_) {}
   limparPendente();
   return null;
+}
+function lerPendente() {
+  const v = lerRegistroPendente();
+  return v ? v.cfg : null;
+}
+// false: veio de um link e a pessoa ainda não viu o resumo e confirmou
+function pendenteConfirmada() {
+  const v = lerRegistroPendente();
+  return Boolean(v && v.confirmada !== false);
+}
+// A pessoa viu o resumo e seguiu (botão "Confirmar envio", ou entrou/criou a conta na tela que mostra o resumo)
+function confirmarPendente() {
+  const v = lerRegistroPendente();
+  if (v) gravarPendente({ ...v, confirmada: true, anterior: undefined });
+}
+// Descarta a solução do link; a que já estava guardada antes (se havia) volta
+function descartarPendente() {
+  const v = lerRegistroPendente();
+  if (v && v.anterior && v.anterior.cfg && v.anterior.expira > Date.now()) gravarPendente(v.anterior); else limparPendente();
 }
 function limparPendente() {
   try { localStorage.removeItem(CHAVE_PENDENTE); } catch (_) {}
@@ -572,9 +707,8 @@ function receberPersonalizacao(cfg) {
       const m = e.data;
       if (e.source !== window.opener || !origens.has(e.origin) || !m || m.type !== 'cmk:personalizacao' || m.ref !== cfg.ref) return;
       try {
-        const dados = m.dados;
-        const tamanho = JSON.stringify(dados).length;
-        if (!dados || typeof dados !== 'object' || typeof dados.modelo !== 'string' || tamanho > PERS_LIMITE) throw new Error('inválida');
+        const dados = await prepararPersonalizacao(m.dados);
+        if (!dados || typeof dados.modelo !== 'string' || JSON.stringify(dados).length > PERS_LIMITE) throw new Error('inválida');
         await persSalvar({ ref: cfg.ref, dados, solicitacaoId: null, expira: Date.now() + VALIDADE_PENDENTE });
         e.source.postMessage({ type: 'cmk:personalizacao:recebida', ref: cfg.ref }, e.origin);
         fim(true);
@@ -603,7 +737,7 @@ async function enviarPersonalizacoes() {
   let falhas = 0;
   for (const reg of lista.filter((x) => x.solicitacaoId)) {
     const caminho = 'solicitacoes/' + reg.solicitacaoId + '/personalizacao.json';
-    const blob = new Blob([JSON.stringify(reg.dados)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(await prepararPersonalizacao(reg.dados))], { type: 'application/json' });
     const { error } = await db.storage.from('arquivos').upload(caminho, blob, { contentType: 'application/json', upsert: false });
     if (!error || /exist|duplicate/i.test(error.message || '') || String(error.statusCode) === '409') await persApagar(reg.ref).catch(() => {});
     else falhas += 1;
@@ -611,13 +745,15 @@ async function enviarPersonalizacoes() {
   return falhas === 0;
 }
 
-function resumoPendenteHtml(cfg) {
+function resumoPendenteHtml(cfg, notasAte = 200) {
   const itens = (cfg.servicos || []).map((s) => {
     const formato = s.modelo === 'sob-medida' ? ' — sob medida' : s.modelo === 'modelos-prontos' ? ' — modelo pronto' : '';
     return '<li>' + esc(s.nome || s.id) + formato + '</li>';
   });
   (cfg.complementos || []).forEach((c) => itens.push('<li>+ ' + esc(c.nome || c.id) + '</li>'));
-  return '<ul>' + itens.join('') + '</ul>' + (cfg.estimativa ? '<p>Estimativa vista no site: ' + esc(cfg.estimativa) + '</p>' : '')
+  const notas = typeof cfg.notas === 'string' ? cfg.notas.trim() : '';
+  return '<ul>' + itens.join('') + '</ul>' + (notas ? '<p class="texto-livre">Seu contexto: ' + esc(notas.slice(0, notasAte)) + (notas.length > notasAte ? '…' : '') + '</p>' : '')
+    + (cfg.estimativa ? '<p>Estimativa vista no site: ' + esc(cfg.estimativa) + '</p>' : '')
     + (cfg.cupom ? '<p data-cupom-pendente>Cupom ' + esc(cfg.cupom) + ' guardado: o desconto entra no pagamento, depois da aprovação da CMK.</p>' : '');
 }
 // Resumo da solução que veio do site: completa a linha do cupom com o valor com desconto
@@ -784,13 +920,35 @@ function mostrarFalhaDeAcesso(texto) {
   main.innerHTML = `<p id="erro" role="alert">${esc(texto)}</p>
     <p><button type="button" id="btn-recarregar">Tentar de novo</button> <button type="button" id="btn-sair-falha">Sair</button></p>`;
   document.getElementById('btn-recarregar').addEventListener('click', () => window.location.reload());
-  document.getElementById('btn-sair-falha').addEventListener('click', sair);
+  document.getElementById('btn-sair-falha').addEventListener('click', () => sair());
 }
 
-async function sair() {
+// Tudo o que esta pessoa deixou neste navegador: solução pendente, site personalizado, conversa com o
+// Assistente IA e rascunhos de mensagens. Quem entrar depois não vê nem envia nada disso.
+function limparDadosLocais() {
   limparPerfilCache();
-  await db.auth.signOut();
-  window.location.href = 'login.html';
+  limparPendente();
+  for (const guarda of ['localStorage', 'sessionStorage']) {
+    try {
+      Object.keys(window[guarda])
+        .filter((k) => /^(cmk_assistente_|cmk_rascunho_|cmk_sinal_acesso_|cmk_fluxo_auth_)/.test(k))
+        .forEach((k) => window[guarda].removeItem(k));
+    } catch (_) {}
+  }
+  return persDb('readwrite', (s) => s.clear()).catch(() => {});
+}
+// Com o servidor de login fora do ar, o supabase-js devolve erro e MANTÉM a sessão no navegador.
+// Aqui ela sai de qualquer jeito; ?saida=local avisa que outros aparelhos podem continuar conectados.
+async function sair(escopo) {
+  const global = escopo === 'global';
+  await Promise.race([limparDadosLocais(), new Promise((ok) => setTimeout(ok, 1500))]);
+  let falhou = false;
+  try { const { error } = await db.auth.signOut(global ? { scope: 'global' } : undefined); falhou = Boolean(error); } catch (_) { falhou = true; }
+  try {
+    const chaves = Object.keys(localStorage).filter((k) => /^sb-.+-auth-token/.test(k));
+    if (chaves.length) { await db.auth.stopAutoRefresh().catch(() => {}); chaves.forEach((k) => localStorage.removeItem(k)); }
+  } catch (_) {}
+  window.location.href = 'login.html' + (falhou ? '?saida=local' : '');
 }
 
 // ---------------------------------------------------------------------
@@ -1228,8 +1386,8 @@ async function contarMensagensNaoLidas() {
 
 let SHELL_GLOBAL = false;
 function ligarShell(perfil, todos, m) {
-  document.getElementById('btn-sair').addEventListener('click', sair);
-  document.querySelectorAll('[data-sair]').forEach((b) => b.addEventListener('click', sair));
+  document.getElementById('btn-sair').addEventListener('click', () => sair());
+  document.querySelectorAll('[data-sair]').forEach((b) => b.addEventListener('click', () => sair()));
   document.getElementById('btn-recolher').addEventListener('click', (e) => {
     if (window.matchMedia('(max-width: 1023.98px)').matches) { // tablet: expande por cima do conteúdo
       const aberto = document.documentElement.classList.toggle('menu-aberto');

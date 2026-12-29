@@ -21,7 +21,7 @@
     msg.setAttribute('role', erro ? 'alert' : 'status');
   }
 
-  document.getElementById('sair-cadastro').addEventListener('click', sair);
+  document.getElementById('sair-cadastro').addEventListener('click', () => sair());
   document.getElementById('link-termos').href = urlSite('termos-de-uso.html');
   document.getElementById('link-privacidade').href = urlSite('privacidade.html');
 

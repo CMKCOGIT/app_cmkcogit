@@ -153,7 +153,9 @@
       if (!a || !window.confirm(`Excluir "${a.nome}" do repositório?`)) return;
       b.disabled = true;
       mostrarErro('');
-      if (a.storage_path) {
+      // o caminho é gravado pelo navegador de quem enviou: só apaga do Storage o que está na pasta desse
+      // projeto e dessa origem (fora dela, sai só o registro)
+      if (a.storage_path && a.storage_path.startsWith(`${a.projeto_id}/${a.origem || 'equipe'}/`)) {
         const { error } = await db.storage.from('arquivos').remove([a.storage_path]);
         if (error) { mostrarErro('Não foi possível excluir: ' + error.message); b.disabled = false; return; }
       }

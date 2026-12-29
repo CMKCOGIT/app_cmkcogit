@@ -74,7 +74,8 @@ test('conciliação: Pix pago sem webhook é aplicado pela rotina diária; pende
     const ok = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json' } });
     if (u.pathname === '/rest/v1/pagamentos') {
       assert.equal(u.searchParams.get('status'), 'eq.pendente');
-      assert.equal(u.searchParams.get('mp_preference_id'), 'not.is.null');
+      // link do Checkout Pro ou Pix/cartão da pagar.html (que não tem link)
+      assert.equal(u.searchParams.get('or'), '(mp_preference_id.not.is.null,mp_ultimo_payment_id.not.is.null)');
       return ok([{ id: 'pg-pago' }, { id: 'pg-pendente' }]);
     }
     if (u.pathname === '/v1/payments/search') {

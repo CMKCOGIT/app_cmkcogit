@@ -11,7 +11,7 @@ Object.assign(process.env, {
 });
 const ANA = { id: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'ana@ex.com' };
 const ASS = 'dddddddd-0000-4000-8000-000000000001';
-let banco, mp, rpcs;
+let banco, mp, rpcs, semSql43;
 
 beforeEach(() => {
   banco = {
@@ -20,6 +20,7 @@ beforeEach(() => {
   };
   mp = { criadas: [], canceladas: [], pre: {} };
   rpcs = [];
+  semSql43 = false;
 });
 
 const resp = (s, d) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -30,6 +31,7 @@ globalThis.fetch = async (url, op = {}) => {
     if (u.pathname === '/auth/v1/user') return (op.headers.Authorization === 'Bearer tok-ana') ? resp(200, ANA) : resp(401, {});
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       const f = u.pathname.split('/').pop();
+      if (semSql43 && 'p_preapproval_id' in corpo && f === 'registrar_cobrancas_cartao') return resp(404, { code: 'PGRST202', message: 'Could not find the function' });
       rpcs.push({ f, corpo });
       const a = banco.assinaturas.find((x) => x.id === corpo.p_assinatura_id);
       if (f === 'atualizar_renovacao_cartao') Object.assign(a, { mp_preapproval_id: corpo.p_preapproval_id, mp_status: corpo.p_status, renovacao_automatica: corpo.p_status === 'authorized' });
@@ -55,6 +57,7 @@ globalThis.fetch = async (url, op = {}) => {
       mp.criadas.push(corpo);
       return resp(201, { id: 'pre-1', status: 'pending', init_point: 'https://www.mercadopago.com.br/subscriptions/checkout?preapproval_id=pre-1' });
     }
+    if (u.pathname === '/authorized_payments/search') return resp(200, { results: mp.autorizados || [] });
     const m = /^\/preapproval\/(.+)$/.exec(u.pathname);
     if (m && op.method === 'PUT') { mp.canceladas.push(m[1]); return resp(200, { id: m[1], status: 'cancelled' }); }
     if (m) return resp(200, mp.pre[m[1]] || { id: m[1], status: 'pending' });
@@ -135,4 +138,32 @@ test('rotina diária: cartão sem cobrança 5 dias após o vencimento volta para
   assert.equal(r.json.cartao.voltaram_manual, 1);
   assert.deepEqual(mp.canceladas, ['pre-1']);
   assert.equal(banco.assinaturas[0].renovacao_automatica, false);
+});
+
+test('rotina diária: manda a assinatura do Mercado Pago e o número de cada pagamento; sem o sql/43, usa a chamada antiga', async () => {
+  Object.assign(banco.assinaturas[0], { mp_preapproval_id: 'pre-1', mp_status: 'authorized', renovacao_automatica: true, mp_cobrancas: 0 });
+  mp.pre['pre-1'] = { id: 'pre-1', status: 'authorized', summarized: { charged_quantity: 2 } };
+  mp.autorizados = [
+    { debit_date: '2030-02-10T12:00:00Z', payment: { id: 802, status: 'approved' } },
+    { debit_date: '2030-01-10T12:00:00Z', payment: { id: 801, status: 'refunded' } },
+    { debit_date: '2030-03-10T12:00:00Z', payment: { id: 803, status: 'rejected' } }
+  ];
+  const cron = () => chamar('renovacoes', { metodo: 'GET', headers: { authorization: 'Bearer segredo-cron' } });
+  await cron();
+  const c = rpcs.find((x) => x.f === 'registrar_cobrancas_cartao').corpo;
+  assert.equal(c.p_preapproval_id, 'pre-1');
+  assert.deepEqual(c.p_mp_payment_ids, ['801', '802']);
+
+  semSql43 = true;
+  rpcs.length = 0;
+  assert.equal((await cron()).json.cartao.registradas, 1);
+  assert.ok(!('p_preapproval_id' in rpcs.find((x) => x.f === 'registrar_cobrancas_cartao').corpo));
+});
+
+test('rotina diária: plano cancelado (ex.: compra estornada) desliga o cartão no Mercado Pago', async () => {
+  Object.assign(banco.assinaturas[0], { status: 'cancelada', mp_preapproval_id: 'pre-9', mp_status: 'authorized' });
+  mp.pre['pre-9'] = { id: 'pre-9', status: 'authorized' };
+  await chamar('renovacoes', { metodo: 'GET', headers: { authorization: 'Bearer segredo-cron' } });
+  assert.deepEqual(mp.canceladas, ['pre-9']);
+  assert.equal(banco.assinaturas[0].mp_status, 'cancelled');
 });

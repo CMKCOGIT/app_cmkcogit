@@ -8,7 +8,7 @@ import { criarDb } from '../lib/supabase.js';
 import { json, erro, registrarErro, urlApp } from '../lib/http.js';
 import { createNotification } from '../lib/notificacoes.js';
 import { enviarEmail, emailRenovacao } from '../lib/email.js';
-import { buscarAssinaturaMp, cancelarAssinaturaMp, estadoAssinaturaMp, buscarPorReferencia, tentativaRelevante, aplicarNoBanco } from '../lib/mercadopago.js';
+import { buscarAssinaturaMp, cancelarAssinaturaMp, estadoAssinaturaMp, pagamentosDaAssinaturaMp, buscarPorReferencia, tentativaRelevante, aplicarNoBanco } from '../lib/mercadopago.js';
 
 const DIAS_ANTES = 7;
 const TOLERANCIA_CARTAO = 5; // dias após o vencimento sem cobrança no cartão -> volta para a cobrança manual
@@ -19,7 +19,7 @@ async function sincronizarCartoes(db) {
   const resultado = { registradas: 0, voltaram_manual: 0 };
   if (!process.env.MP_ACCESS_TOKEN) return resultado;
   const lista = await db.select('assinaturas', {
-    select: 'id,cliente_id,nome,proximo_vencimento,mp_preapproval_id,mp_status',
+    select: 'id,cliente_id,nome,proximo_vencimento,mp_preapproval_id,mp_status,mp_cobrancas',
     mp_preapproval_id: 'not.is.null', status: 'neq.cancelada', mp_status: 'in.(pending,authorized,paused)'
   });
   const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10); // dia em Brasília
@@ -27,9 +27,7 @@ async function sincronizarCartoes(db) {
     try {
       const estado = estadoAssinaturaMp(await buscarAssinaturaMp(a.mp_preapproval_id));
       if (estado.cobrancas != null) {
-        resultado.registradas += Number(await db.rpc('registrar_cobrancas_cartao', {
-          p_assinatura_id: a.id, p_total_cobrado: estado.cobrancas, p_ultima_cobranca: estado.ultimaCobranca
-        })) || 0;
+        resultado.registradas += await registrarCobrancas(db, a, estado);
       }
       const atual = await db.um('assinaturas', { select: 'proximo_vencimento,renovacao_automatica', id: 'eq.' + a.id });
       const atrasou = estado.status === 'authorized' && atual && atual.proximo_vencimento
@@ -51,10 +49,40 @@ async function sincronizarCartoes(db) {
       }
     } catch (e) { registrarErro('renovacoes:cartao', e); }
   }
+  await desligarCartoesCancelados(db);
   return resultado;
 }
 
-// Conciliação: cobranças pendentes com checkout aberto nos últimos 30 dias. Se o Mercado Pago tem
+// O total cobrado vai com a assinatura do Mercado Pago a que ele pertence: se o cliente trocou o cartão
+// enquanto esta rotina rodava, o banco não registra nada. Os números dos pagamentos permitem reconhecer
+// um estorno ou contestação depois (sql/43).
+async function registrarCobrancas(db, a, estado) {
+  const base = { p_assinatura_id: a.id, p_total_cobrado: estado.cobrancas, p_ultima_cobranca: estado.ultimaCobranca };
+  const ids = estado.cobrancas > (Number(a.mp_cobrancas) || 0)
+    ? await pagamentosDaAssinaturaMp(a.mp_preapproval_id, estado.cobrancas).catch((e) => { registrarErro('renovacoes:numeros', e); return null; })
+    : null;
+  try {
+    return Number(await db.rpc('registrar_cobrancas_cartao', { ...base, p_preapproval_id: a.mp_preapproval_id, p_mp_payment_ids: ids })) || 0;
+  } catch (e) {
+    if (e.code !== 'PGRST202') throw e; // banco ainda sem o sql/43
+    return Number(await db.rpc('registrar_cobrancas_cartao', base)) || 0;
+  }
+}
+
+// Plano cancelado (pelo cliente ou porque a compra foi estornada) não pode continuar cobrando o cartão
+async function desligarCartoesCancelados(db) {
+  const lista = await db.select('assinaturas', {
+    select: 'id,mp_preapproval_id', mp_preapproval_id: 'not.is.null', status: 'eq.cancelada', mp_status: 'in.(pending,authorized,paused)'
+  });
+  for (const a of lista || []) {
+    try {
+      if (estadoAssinaturaMp(await buscarAssinaturaMp(a.mp_preapproval_id)).status !== 'cancelled') await cancelarAssinaturaMp(a.mp_preapproval_id);
+      await db.rpc('atualizar_renovacao_cartao', { p_assinatura_id: a.id, p_preapproval_id: a.mp_preapproval_id, p_status: 'cancelled', p_inicio: null });
+    } catch (e) { registrarErro('renovacoes:desligar-cartao', e); }
+  }
+}
+
+// Conciliação: cobranças pendentes com checkout aberto (ou Pix/cartão da pagar.html) nos últimos 30 dias. Se o Mercado Pago tem
 // pagamento aprovado (ou estornado), aplica pelo mesmo caminho do webhook (aplicar_pagamento_mp).
 const LIMITE_CONCILIACAO = 60;
 export async function conciliarPendentes(db) {
@@ -62,7 +90,7 @@ export async function conciliarPendentes(db) {
   if (!process.env.MP_ACCESS_TOKEN) return resultado;
   const desde = new Date(Date.now() - 30 * 86400_000).toISOString();
   const lista = await db.select('pagamentos', {
-    select: 'id', status: 'eq.pendente', mp_preference_id: 'not.is.null', created_at: 'gte.' + desde,
+    select: 'id', status: 'eq.pendente', or: '(mp_preference_id.not.is.null,mp_ultimo_payment_id.not.is.null)', created_at: 'gte.' + desde,
     order: 'created_at.desc', limit: String(LIMITE_CONCILIACAO)
   });
   for (const p of lista || []) {

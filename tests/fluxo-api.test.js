@@ -26,8 +26,8 @@ beforeEach(() => {
     { id: uuid(), codigo: 'AQUIRP', percentual: 10, valor_faixa: 1000, percentual_faixa: 20, ativo: true },
     { id: uuid(), codigo: 'ANTIGO20', percentual: 20, ativo: false }
   ];
-  banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons, reembolsos: [] };
-  mp = { prefs: [], pagamentos: [], criados: [], estornos: [] };
+  banco = { solicitacoes: [], pagamentos: [], projetos: [], profiles: perfis, catalogo_precos: catalogo, pagamento_eventos: [], notificacoes: [], solicitacao_eventos: [], solicitacao_versoes: [], cupons, reembolsos: [], tentativas: [] };
+  mp = { prefs: [], pagamentos: [], criados: [], estornos: [], vencidas: [] };
   seq = 0;
 });
 
@@ -38,7 +38,7 @@ function aprovarPelaCmk(id) {
   Object.assign(s, { status: 'aguardando_pagamento', valor_final: s.valor_final || Number(s.valor_calculado) });
 }
 function resposta(status, corpo) {
-  return new Response(corpo === undefined ? '' : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
+  return new Response(corpo === undefined ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
 }
 function filtrar(linhas, params) {
   let r = linhas.filter((l) => [...params].every(([k, v]) => {
@@ -98,6 +98,14 @@ globalThis.fetch = async (url, op = {}) => {
       return USUARIOS[tok] ? resposta(200, USUARIOS[tok]) : resposta(401, { msg: 'invalid' });
     }
     if (u.pathname === '/rest/v1/rpc/aplicar_pagamento_mp') return resposta(200, aplicar(corpo));
+    // limite de tentativas de cupom (sql/45)
+    if (u.pathname === '/rest/v1/rpc/cupom_reservar_tentativa') {
+      if (banco.tentativas.filter((t) => t.chave === corpo.p_chave).length >= corpo.p_max) return resposta(200, null);
+      const t = { id: ++seq, chave: corpo.p_chave };
+      banco.tentativas.push(t);
+      return resposta(200, t.id);
+    }
+    if (u.pathname === '/rest/v1/rpc/cupom_tentativa_certa') { banco.tentativas = banco.tentativas.filter((t) => t.id !== corpo.p_id); return resposta(204); }
     const tabela = u.pathname.replace('/rest/v1/', '');
     const linhas = banco[tabela];
     if (metodo === 'GET') return resposta(200, filtrar(linhas, u.searchParams));
@@ -125,6 +133,8 @@ globalThis.fetch = async (url, op = {}) => {
       mp.prefs.push({ id, ...corpo });
       return resposta(201, { id, init_point: 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=' + id });
     }
+    const venc = /^\/checkout\/preferences\/(.+)$/.exec(u.pathname);
+    if (venc && metodo === 'PUT') { mp.vencidas.push(venc[1]); return resposta(200, { id: venc[1] }); }
     // pagamento na plataforma (Payment Brick): Pix fica pendente; cartão 'tok-recusa...' é recusado
     if (u.pathname === '/v1/payments' && metodo === 'POST') {
       mp.criados.push({ corpo, chave: op.headers['X-Idempotency-Key'] });
@@ -340,7 +350,7 @@ test('modelo pronto personalizado no editor: vai para validação (a equipe revi
   assert.equal(c.status, 409);
 });
 
-test('webhook: assinatura inválida é recusada; válida confirma; repetido não duplica', async () => {
+test('webhook: sem assinatura ou inválida é recusada; válida confirma; repetido não duplica', async () => {
   const r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: cfgSite([{ id: 'portfolio', modelo: 'modelos-prontos' }], 'webhookref1234567890') } });
   aprovarPelaCmk(r.json.solicitacao.id);
   const c = await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: r.json.solicitacao.id } });
@@ -352,20 +362,28 @@ test('webhook: assinatura inválida é recusada; válida confirma; repetido não
   assert.equal(ruim.status, 401);
   assert.equal(banco.pagamentos[0].status, 'pendente');
 
+  // sem o cabeçalho x-signature: recusada também, antes de consultar o Mercado Pago
+  const sem = await chamar('mp-webhook', { url, corpo, headers: { 'x-request-id': 'r1' } });
+  assert.equal(sem.status, 401);
+  assert.equal(banco.pagamentos[0].status, 'pendente');
+
   const ts = '1700000000';
-  const v1 = crypto.createHmac('sha256', 'segredo').update(`id:${pago.id};request-id:r1;ts:${ts};`).digest('hex');
-  const ok = await chamar('mp-webhook', { url, corpo, headers: { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': 'r1' } });
+  const assinar = (id) => `ts=${ts},v1=` + crypto.createHmac('sha256', 'segredo').update(`id:${id};request-id:r1;ts:${ts};`).digest('hex');
+  const ok = await chamar('mp-webhook', { url, corpo, headers: { 'x-signature': assinar(pago.id), 'x-request-id': 'r1' } });
   assert.equal(ok.status, 200);
-  assert.equal(ok.texto, 'pago');
+  assert.equal(ok.texto, 'ok'); // resposta constante: não revela o estado do pagamento
   assert.equal(banco.pagamentos[0].status, 'pago');
 
-  const de_novo = await chamar('mp-webhook', { url, corpo, headers: { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': 'r1' } });
-  assert.equal(de_novo.texto, 'ja_processado');
+  const de_novo = await chamar('mp-webhook', { url, corpo, headers: { 'x-signature': assinar(pago.id), 'x-request-id': 'r1' } });
+  assert.equal(de_novo.status, 200);
+  assert.equal(de_novo.texto, 'ok');
   assert.equal(banco.projetos.length, 1);
 
   // evento de outro tipo ou id fictício do "simular" do painel: 200 sem efeito
   assert.equal((await chamar('mp-webhook', { url: '/api/mp-webhook?type=merchant_order&data.id=1', corpo: {} })).texto, 'ignorado');
-  assert.equal((await chamar('mp-webhook', { url: '/api/mp-webhook?type=payment&data.id=123', corpo: {} })).texto, 'pagamento inexistente');
+  const simulado = await chamar('mp-webhook', { url: '/api/mp-webhook?type=payment&data.id=123', corpo: {}, headers: { 'x-signature': assinar('123'), 'x-request-id': 'r1' } });
+  assert.equal(simulado.status, 200);
+  assert.equal(simulado.texto, 'ok');
 });
 
 test('verificar: tentativa recusada mantém pendente; outro cliente não consulta', async () => {
@@ -1147,4 +1165,77 @@ test('reembolso: recusa exige explicação; cliente cancela o próprio pedido; c
   const lista = await reembolso('tok-ana', undefined, 'GET');
   assert.deepEqual(lista.json.pedidos.map((r) => r.status).sort(), ['cancelado', 'recusado']);
   assert.equal(banco.pagamentos[0].status, 'pago');
+});
+
+// ---------------------------------------------------------------------
+// Auditoria de segurança (sql/43 a 45)
+// ---------------------------------------------------------------------
+async function aprovadaPor(ref, valor) {
+  const r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { cfg: cfgSite([{ id: 'landing-page', modelo: 'modelos-prontos' }], ref) } });
+  const s = banco.solicitacoes.find((x) => x.id === r.json.solicitacao.id);
+  Object.assign(s, { status: 'aguardando_pagamento', valor_final: valor });
+  return s;
+}
+
+test('a CMK muda o valor: o link antigo vence e o Pix em aberto é cancelado no Mercado Pago', async () => {
+  const s = await aprovadaPor('mudouvalor1234567890', 600);
+  const link = await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: s.id } });
+  assert.equal(link.status, 200);
+  process.env.MP_PUBLIC_KEY = 'APP_USR-publica';
+  try {
+    const pix = await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: s.id, acao: 'pagar_plataforma', chave: crypto.randomUUID(), tipo: 'bank_transfer', dados: { payment_method_id: 'pix' } } });
+    assert.equal(pix.status, 200);
+    s.valor_final = 900;
+    const novo = await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: s.id, acao: 'resumo' } });
+    assert.equal(novo.json.valor_final, 900);
+    assert.deepEqual(mp.vencidas, ['pref-1']);
+    assert.equal(mp.pagamentos[0].status, 'cancelled');
+  } finally { delete process.env.MP_PUBLIC_KEY; }
+});
+
+test('valor aprovado muda no meio do checkout: nenhum link é criado com o preço antigo', async () => {
+  const s = await aprovadaPor('corridapreco12345678', 600);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, op) => {
+    const r = await original(url, op);
+    // logo depois de a cobrança nascer com R$ 600, a equipe grava R$ 900
+    if (String(url).endsWith('/rest/v1/pagamentos') && op.method === 'POST') s.valor_final = 900;
+    return r;
+  };
+  try {
+    const c = await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: s.id } });
+    assert.equal(c.status, 409);
+    assert.equal(c.json.codigo, 'valor_alterado');
+    assert.equal(mp.prefs.length, 0);
+  } finally { globalThis.fetch = original; }
+  assert.equal((await chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: s.id } })).status, 200);
+  assert.equal(mp.prefs[0].items[0].unit_price, 900);
+});
+
+test('cupom: código errado demais bloqueia (visitante por endereço, cliente por conta); código certo não conta', async () => {
+  const ver = (codigo, ip) => chamar('solicitacoes', { metodo: 'GET', url: '/api/solicitacoes?cupom=' + codigo, headers: { 'x-real-ip': ip } });
+  for (let i = 0; i < 30; i++) assert.equal((await ver('AQUIRP', '1.1.1.1')).json.valido, true);
+  for (let i = 0; i < 15; i++) assert.equal((await ver('CHUTE' + i, '1.1.1.1')).json.valido, false);
+  assert.equal((await ver('AQUIRP', '1.1.1.1')).status, 429);
+  assert.equal((await ver('AQUIRP', '2.2.2.2')).json.valido, true);
+  assert.ok(banco.tentativas.every((t) => !t.chave.includes('1.1.1.1'))); // o IP nunca é guardado
+
+  const s = await aprovadaPor('limitecupom123456789', 600);
+  const tentar = (codigo) => chamar('checkout', { token: 'tok-ana', corpo: { solicitacao_id: s.id, acao: 'aplicar_cupom', codigo } });
+  for (let i = 0; i < 15; i++) assert.equal((await tentar('ERRADO' + i)).status, 422);
+  assert.equal((await tentar('AQUIRP')).status, 429);
+});
+
+test('reenviar tem limite por hora; a criação recusada pelo banco (sql/45) responde 429', async () => {
+  const s = await aprovadaPor('limitereenvio1234567', 600);
+  let r;
+  for (let i = 0; i < 20; i++) { r = await chamar('solicitacoes', { token: 'tok-ana', corpo: { acao: 'reenviar', solicitacao_id: s.id, mensagem: 'oi' } }); if (r.status !== 200) break; }
+  assert.equal(r.status, 429);
+  assert.equal(banco.solicitacao_versoes.length, 15);
+
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, op = {}) => (String(url).endsWith('/rest/v1/solicitacoes') && op.method === 'POST' ? resposta(429, { code: 'PT429', message: 'limite_solicitacoes_hora' }) : original(url, op));
+  try {
+    assert.equal((await chamar('solicitacoes', { token: 'tok-bia', corpo: { cfg: cfgSite([{ id: 'portfolio', modelo: 'modelos-prontos' }], 'limitebanco123456789') } })).status, 429);
+  } finally { globalThis.fetch = original; }
 });

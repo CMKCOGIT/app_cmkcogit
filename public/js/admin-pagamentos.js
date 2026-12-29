@@ -18,6 +18,7 @@
   let periodo = 0;
   let pagamentos = [];
   let eventos = [];
+  let problemas = []; // eventos: pagamentos que precisam de revisão (sql/33 e sql/34)
 
   ligarPilulas('filtro-status', 'status', (v) => { status = v; render(); }, status);
   ligarPilulas('filtro-periodo', 'periodo', (v) => { periodo = Number(v); render(); }, '0');
@@ -30,14 +31,16 @@
 
   async function carregar() {
     mostrarErro('');
-    const [pg, ev] = await Promise.all([
+    const [pg, ev, pr] = await Promise.all([
       db.from('pagamentos')
         .select('*, cliente:profiles!pagamentos_cliente_id_fkey(id, nome, email, telefone), solicitacao:solicitacoes!pagamentos_solicitacao_id_fkey(id, codigo, status), projeto:projetos!pagamentos_projeto_id_fkey(id, codigo, nome)')
         .order('created_at', { ascending: false }).limit(1000),
-      db.from('pagamento_eventos').select('*').order('created_at', { ascending: false }).limit(300)
+      db.from('pagamento_eventos').select('*').order('created_at', { ascending: false }).limit(300),
+      // à parte: muitos avisos de um cliente não escondem o problema de outro
+      db.from('pagamento_eventos').select('*').in('resultado', PROBLEMAS_PAGAMENTO).is('revisado_em', null).order('created_at', { ascending: false }).limit(300)
     ]);
-    if (pg.error || ev.error) {
-      mostrarErro('Não foi possível carregar: ' + (pg.error || ev.error).message);
+    if (pg.error || ev.error || pr.error) {
+      mostrarErro('Não foi possível carregar: ' + (pg.error || ev.error || pr.error).message);
       tabela.innerHTML = '';
       return;
     }
@@ -46,6 +49,7 @@
       texto: normalizar([p.descricao, p.cliente && p.cliente.nome, p.cliente && p.cliente.email, p.solicitacao && p.solicitacao.codigo, p.projeto && p.projeto.codigo, p.mp_payment_id, p.cupom_codigo].join(' '))
     }));
     eventos = ev.data || [];
+    problemas = pr.data || [];
     renderResumo();
     await carregarReembolsos();
     renderProblemas();
@@ -61,11 +65,11 @@
     const pagosMes = pagamentos.filter((p) => p.status === 'pago' && new Date(p.pago_em || p.created_at) >= mes);
     const abertos = pagamentos.filter((p) => p.status === 'pendente');
     const vencidos = abertos.filter(vencida);
-    const problemas = problemasAbertos();
+    const abertosRevisao = problemasAbertos();
     document.getElementById('resumo-pagamentos').innerHTML = [
       { rotulo: 'Recebido no mês', valor: soma(pagosMes), formato: 'brl', icone: 'pagamentos', destaque: true, nota: pagosMes.length + (pagosMes.length === 1 ? ' pagamento' : ' pagamentos') },
       { rotulo: 'Em aberto', valor: soma(abertos), formato: 'brl', icone: 'recibo', nota: abertos.length ? abertos.length + ' cobrança(s), ' + vencidos.length + ' vencida(s)' : 'nada em aberto', alerta: vencidos.length ? 'atencao' : null },
-      { rotulo: 'Precisam de revisão', valor: problemas.length, icone: 'alerta', nota: problemas.length ? 'veja a lista abaixo' : 'nenhum problema', alerta: problemas.length ? 'perigo' : null },
+      { rotulo: 'Precisam de revisão', valor: abertosRevisao.length, icone: 'alerta', nota: abertosRevisao.length ? 'veja a lista abaixo' : 'nenhum problema', alerta: abertosRevisao.length ? 'perigo' : null },
       { rotulo: 'Estornado (total)', valor: soma(pagamentos.filter((p) => p.status === 'reembolsado')), formato: 'brl', icone: 'cancelado' }
     ].map(kpiHtml).join('');
     animarNumeros(document.getElementById('resumo-pagamentos'));
@@ -145,7 +149,7 @@
   function problemasAbertos() {
     // um item por pagamento do Mercado Pago + resultado (avisos repetidos contam uma vez)
     const vistos = new Set();
-    return eventos.filter((e) => PROBLEMAS_PAGAMENTO.includes(e.resultado) && !e.revisado_em).filter((e) => {
+    return problemas.filter((e) => {
       const chave = (e.mp_payment_id || e.id) + ':' + e.resultado;
       if (vistos.has(chave)) return false;
       vistos.add(chave);

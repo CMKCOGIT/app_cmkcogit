@@ -12,6 +12,7 @@ import { calcular } from '../lib/selecao.js';
 import { BLACK, blackDoPedido } from '../lib/black-config.js';
 import { createNotification } from '../lib/notificacoes.js';
 import { ABERTOS, registrarEvento } from '../lib/fluxo-solicitacao.js';
+import { cobrancaAberta, ajustarCobranca } from '../lib/cobrancas.js';
 
 const EDITAVEIS = ABERTOS;
 const SLUG = /^[a-z0-9-]{1,60}$/;
@@ -94,18 +95,14 @@ export default async function handler(req, res) {
       valor_calculado: calc.valor,
       ...novoStatus(s, admin, calc)
     };
+    const aberta = await cobrancaAberta(db, s.id); // antes de gravar: o banco apaga o link ao mudar o status
     // só grava se ninguém mexeu nela no meio do caminho (outra aba, o admin, um pagamento)
     const atualizada = await db.atualizar('solicitacoes',
       { id: 'eq.' + s.id, status: 'eq.' + s.status, updated_at: 'eq.' + s.updated_at }, campos);
     if (!atualizada) return erro(res, 409, 'A solicitação mudou enquanto você editava. Recarregue a página e tente de novo.');
 
-    // cobrança pendente: novo valor (link antigo descartado) ou cancelada se voltou para validação
-    const filtroPendente = { solicitacao_id: 'eq.' + s.id, status: 'eq.pendente' };
-    if (campos.status === 'aguardando_pagamento') {
-      await db.atualizar('pagamentos', filtroPendente, { valor: campos.valor_final, link_pagamento: null, mp_preference_id: null });
-    } else {
-      await db.atualizar('pagamentos', filtroPendente, { status: 'cancelado', link_pagamento: null });
-    }
+    // cobrança pendente: novo valor, com o cupom recalculado, ou cancelada se voltou para validação
+    await ajustarCobranca(db, s.id, campos.status === 'aguardando_pagamento' ? campos.valor_final : null, aberta);
 
     await registrarEvento(db, {
       solicitacaoId: s.id, tipo: 'item_removido', de: s.status, para: campos.status, papel: admin ? 'admin' : 'cliente',

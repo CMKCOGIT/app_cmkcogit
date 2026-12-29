@@ -38,7 +38,16 @@ if (!process.env.APP_URL) process.env.APP_URL = 'http://localhost:' + PORTA;
 
 // ---- mesmos cabeçalhos de segurança do vercel.json ----
 const vercel = JSON.parse(fs.readFileSync(path.join(raiz, 'vercel.json'), 'utf8'));
-const cabecalhos = (vercel.headers || []).filter((h) => h.source === '/(.*)').flatMap((h) => h.headers);
+const cabecalhos = (vercel.headers || []).filter((h) => h.source === '/(.*)').flatMap((h) => h.headers).map((h) => ({
+  ...h,
+  // só no computador: o site rodando em localhost:4173 (editor dos modelos) e o projeto do Supabase do .env.local
+  value: h.key !== 'Content-Security-Policy' ? h.value : h.value
+    .replace("frame-src 'self'", "frame-src 'self' http://localhost:4173 http://127.0.0.1:4173")
+    .replace(/(https|wss):\/\/[a-z0-9]+\.supabase\.co/g, (tudo, esquema) => {
+      const host = /^https:\/\/([a-z0-9.-]+)/i.exec(process.env.SUPABASE_URL || '');
+      return host ? esquema + '://' + host[1] : tudo;
+    })
+}));
 const reescritas = vercel.rewrites || [];
 
 const TIPOS = {

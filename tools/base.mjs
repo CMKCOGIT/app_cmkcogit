@@ -4,8 +4,9 @@
 // Mudou algum .md em knowledge/? Rode "npm run base" antes do commit.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pasta = path.join(raiz, 'knowledge');
 const destino = path.join(raiz, 'lib', 'base-conhecimento.gerada.js');
 const arquivos = fs.readdirSync(pasta).filter((n) => n.endsWith('.md')).sort()

@@ -376,11 +376,13 @@
   }
 })();
 
-// Célula de CSV com aspas e sem fórmula (evita injeção ao abrir no Excel)
+// Célula de CSV sempre entre aspas e sem fórmula, também depois de espaço, vírgula, ";" ou tab
+// (planilha que separa por vírgula abriria o pedaço seguinte como fórmula)
 function celulaCsv(v) {
   let t = v == null ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-  return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  if (/^\s*[=+\-@]/.test(t)) t = "'" + t;
+  t = t.replace(/([,;\t\r\n]\s*)(?=[=+\-@])/g, "$1'");
+  return '"' + t.replace(/"/g, '""') + '"';
 }
 
 // Datas locais (o período é o dia do calendário de quem está vendo)

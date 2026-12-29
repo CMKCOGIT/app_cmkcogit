@@ -22,9 +22,12 @@ import { json, erro, lerCorpo, exigirUsuario, exigirCadastroCompleto, registrarE
 import { sanitizarCfg, calcular, texto } from '../lib/selecao.js';
 import { BLACK, blackAtiva, prazoPagamentoBlack } from '../lib/black-config.js';
 import { cupomAtivo, regraPublica } from '../lib/cupons.js';
+import { cobrancaAberta, ajustarCobranca } from '../lib/cobrancas.js';
+import { chaveDoVisitante, reservarTentativaCupom, MSG_MUITAS_TENTATIVAS } from '../lib/limites.js';
 import { CLIENTE_PODE_EDITAR, caminhoPersonalizacao, registrarEvento, avisarAdmins, avisarCliente } from '../lib/fluxo-solicitacao.js';
 
 const LIMITE_POR_HORA = 15;
+const MUITAS_SOLICITACOES = 'Muitas solicitações em pouco tempo. Aguarde e tente novamente.';
 
 // Páginas do site que podem conferir o cupom (CORS). Testes locais do site: localhost:4173.
 const ORIGENS_SITE = ['https://www.cmkcogit.com.br', 'https://cmkcogit.com.br', 'http://localhost:4173', 'http://127.0.0.1:4173'];
@@ -64,12 +67,11 @@ export default async function handler(req, res) {
       return json(res, 200, { ok: true, nova: false, solicitacao: sol, ...(cupomNovo ? { cupom: { codigo: cupomNovo.codigo, guardado: true } } : {}) });
     }
 
-    // limite simples contra abuso
-    const umaHora = new Date(Date.now() - 3600_000).toISOString();
+    // limite contra abuso (o banco confere de novo ao gravar, sem brecha para pedidos ao mesmo tempo: sql/45)
     const recentes = await db.select('solicitacoes', {
-      select: 'id', cliente_id: 'eq.' + usuario.id, created_at: 'gte.' + umaHora, limit: String(LIMITE_POR_HORA)
+      select: 'id', cliente_id: 'eq.' + usuario.id, created_at: 'gte.' + umaHoraAtras(), limit: String(LIMITE_POR_HORA)
     });
-    if (recentes.length >= LIMITE_POR_HORA) return erro(res, 429, 'Muitas solicitações em pouco tempo. Aguarde e tente novamente.');
+    if (recentes.length >= LIMITE_POR_HORA) return erro(res, 429, MUITAS_SOLICITACOES);
 
     const catalogo = await db.select('catalogo_precos', { select: '*' });
     // Black da Cogit: vale pela data DO SERVIDOR no momento do pedido (o "promo" do site é só informativo)
@@ -120,6 +122,7 @@ export default async function handler(req, res) {
     try {
       nova = await db.inserir('solicitacoes', linha);
     } catch (e) {
+      if (e.status === 429 || e.code === 'PT429') return erro(res, 429, MUITAS_SOLICITACOES);
       if (e.status === 409 || e.code === '23505') {
         // duas abas ao mesmo tempo: a outra já gravou
         const outra = await db.um('solicitacoes', {
@@ -158,6 +161,8 @@ export default async function handler(req, res) {
   }
 }
 
+const umaHoraAtras = () => new Date(Date.now() - 3600_000).toISOString();
+
 async function registrarVersao(db, solicitacaoId, numero, personalizada, autorId) {
   try {
     await db.inserir('solicitacao_versoes', {
@@ -167,11 +172,6 @@ async function registrarVersao(db, solicitacaoId, numero, personalizada, autorId
   } catch (e) {
     registrarErro('solicitacoes:versao', e); // banco sem o sql/32: segue sem o histórico de versões
   }
-}
-
-// Fora de "aguardando pagamento" não pode existir cobrança pagável (o banco garante o mesmo: sql/33)
-function cancelarCobrancaAberta(db, solicitacaoId) {
-  return db.atualizar('pagamentos', { solicitacao_id: 'eq.' + solicitacaoId, status: 'eq.pendente' }, { status: 'cancelado', link_pagamento: null, mp_preference_id: null });
 }
 
 async function acaoDoCliente(res, db, usuario, corpo) {
@@ -185,10 +185,16 @@ async function acaoDoCliente(res, db, usuario, corpo) {
     const quem = perfil.nome || perfil.email || 'O cliente';
     const gravar = (campos) => db.atualizar('solicitacoes', { id: 'eq.' + s.id, status: 'eq.' + s.status, updated_at: 'eq.' + s.updated_at }, campos);
     const mensagem = texto(corpo.mensagem, 1000) || null;
+    const aberta = await cobrancaAberta(db, s.id); // antes de gravar: o banco apaga o link ao mudar o status
 
     if (acao === 'reenviar') {
       if (s.status === 'em_analise') return erro(res, 409, 'A equipe está analisando o projeto agora. Aguarde o retorno para editar.');
       if (!CLIENTE_PODE_EDITAR.includes(s.status)) return erro(res, 409, 'Esta solicitação não pode mais ser alterada.');
+      // cada reenvio cria uma versão e avisa toda a equipe: mesmo limite por hora da criação
+      const reenvios = await db.select('solicitacao_versoes', {
+        select: 'id', criado_por: 'eq.' + usuario.id, created_at: 'gte.' + umaHoraAtras(), limit: String(LIMITE_POR_HORA)
+      }).catch(() => []); // banco sem o sql/32
+      if (reenvios.length >= LIMITE_POR_HORA) return erro(res, 429, 'Muitos envios em pouco tempo. Aguarde e tente novamente.');
       const versao = (Number(s.versao_atual) || 1) + 1;
       const personalizada = corpo.personalizada === true;
       const selecao = { ...(s.selecao || {}) };
@@ -196,7 +202,7 @@ async function acaoDoCliente(res, db, usuario, corpo) {
       const nova = await gravar({ status: 'em_validacao', versao_atual: versao, valor_final: null, selecao });
       if (!nova) return erro(res, 409, 'A solicitação mudou enquanto você editava. Recarregue a página e tente de novo.');
       // alteração depois da aprovação: a cobrança liberada deixa de valer até a nova análise
-      await cancelarCobrancaAberta(db, s.id);
+      await ajustarCobranca(db, s.id, null, aberta);
       await registrarVersao(db, s.id, versao, personalizada, usuario.id);
       await registrarEvento(db, {
         solicitacaoId: s.id, tipo: 'reenviada', de: s.status, para: 'em_validacao', papel: 'cliente', autorId: usuario.id, autorNome: quem, versao,
@@ -229,7 +235,7 @@ async function acaoDoCliente(res, db, usuario, corpo) {
     if (!mensagem) return erro(res, 400, 'Conte para a equipe o que precisa mudar na proposta.');
     const nova = await gravar({ status: 'em_validacao', valor_final: null });
     if (!nova) return erro(res, 409, 'A solicitação mudou. Recarregue a página e tente de novo.');
-    await cancelarCobrancaAberta(db, s.id);
+    await ajustarCobranca(db, s.id, null, aberta);
     await registrarEvento(db, { solicitacaoId: s.id, tipo: 'cliente_pediu_revisao', de: s.status, para: 'em_validacao', papel: 'cliente', autorId: usuario.id, autorNome: quem, versao: s.versao_atual, mensagem });
     await avisarAdmins(db, s, { tipo: 'proposta_recusada', titulo: s.codigo + ': cliente pediu revisão da proposta', mensagem: quem + ': ' + mensagem });
     return json(res, 200, { ok: true, solicitacao: { id: nova.id, status: nova.status } });
@@ -256,7 +262,10 @@ async function conferirCupomDoSite(req, res) {
   let db;
   try { db = criarDb(); } catch (e) { registrarErro('solicitacoes:cupom:config', e); return erro(res, 500, 'Não foi possível conferir o cupom agora.'); }
   try {
+    const tentativa = await reservarTentativaCupom(db, chaveDoVisitante(req));
+    if (tentativa.bloqueado) return erro(res, 429, MSG_MUITAS_TENTATIVAS);
     const cupom = await cupomAtivo(db, codigo);
+    if (cupom) await tentativa.acertou();
     if (!cupom) return json(res, 200, { ok: true, valido: false, erro: 'Cupom inválido ou indisponível. Confira o código.' });
     return json(res, 200, { ok: true, valido: true, cupom: regraPublica(cupom) });
   } catch (e) {

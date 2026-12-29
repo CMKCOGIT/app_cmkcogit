@@ -403,16 +403,16 @@ function criarEditorSolicitacao(opts) {
   // Personalização do modelo pronto que o cliente enviou pelo editor (Storage: solicitacoes/<id>/personalizacao.json)
   async function baixarPersonalizacao(b) {
     const status = b.parentElement.querySelector('[data-personalizacao-status]');
-    status.textContent = 'Gerando link...';
+    status.textContent = 'Baixando...';
     const versao = Number(b.dataset.versao) || 1;
     const caminho = 'solicitacoes/' + b.dataset.baixarPersonalizacao + '/' + (versao > 1 ? 'v' + versao + '/' : '') + 'personalizacao.json';
-    const { data, error } = await db.storage.from('arquivos').createSignedUrl(caminho, 600, { download: M.s.codigo + '-personalizacao.json' });
-    if (error || !data) {
+    // entrega o JSON já limpo, nunca o arquivo bruto do cliente
+    const ok = await baixarPersonalizacaoLimpa(caminho, M.s.codigo + '-personalizacao.json');
+    if (!ok) {
       status.innerHTML = 'O arquivo não chegou à plataforma (o envio não terminou no navegador do cliente). <a href="admin-solicitacao.html?id=' + encodeURIComponent(b.dataset.baixarPersonalizacao) + '">Abra o projeto</a> para ver outras versões ou pedir ao cliente para reenviar.';
       return;
     }
     status.textContent = '';
-    window.location.href = data.signedUrl;
   }
 
   function aoClicarNoModal(e) {

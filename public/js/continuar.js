@@ -31,9 +31,36 @@
     await carregar();
   });
 
+  // Solução que chegou por um link: a pessoa vê o que vai ser enviado em nome dela e confirma
+  const caixaConfirmar = document.getElementById('confirmar-envio');
+  function mostrarConfirmacao(cfg) {
+    caixaConfirmar.hidden = !cfg;
+    if (!cfg) return;
+    const resumo = document.getElementById('confirmar-envio-resumo');
+    resumo.innerHTML = resumoPendenteHtml(cfg, 2000);
+    completarCupomPendente(resumo, cfg);
+  }
+  document.getElementById('btn-confirmar-envio').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    ocupado(btn, true, 'Enviando...');
+    confirmarPendente();
+    await registrarPendente();
+    ocupado(btn, false);
+    await carregar();
+  });
+  document.getElementById('btn-descartar-envio').addEventListener('click', async () => {
+    const cfg = lerPendente();
+    descartarPendente();
+    if (cfg) persApagar(cfg.ref).catch(() => {});
+    toast('Solução descartada. Nada foi enviado.');
+    await registrarPendente();
+    await carregar();
+  });
+
   async function registrarPendente() {
     const cfg = lerPendente();
-    if (!cfg) return;
+    mostrarConfirmacao(cfg && !pendenteConfirmada() ? cfg : null);
+    if (!cfg || !pendenteConfirmada()) return;
     mostrarErro('');
     avisar('Salvando sua solução na sua conta...');
     try {
@@ -398,7 +425,9 @@
   async function reenviar(s, dados) {
     const versao = (Number(s.versao_atual) || 1) + 1;
     avisar('Enviando a nova versão do seu site...');
-    const blob = new Blob([JSON.stringify(dados)], { type: 'application/json' });
+    const limpos = await prepararPersonalizacao(dados);
+    if (!limpos) { avisar(''); mostrarErro('O editor devolveu um site em formato inválido. Tente de novo.'); return; }
+    const blob = new Blob([JSON.stringify(limpos)], { type: 'application/json' });
     const up = await db.storage.from('arquivos').upload(PERS_PASTA(s.id, versao), blob, { contentType: 'application/json', upsert: false });
     if (up.error && !/exist|duplicate/i.test(up.error.message || '')) {
       avisar('');

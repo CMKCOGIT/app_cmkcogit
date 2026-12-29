@@ -21,6 +21,10 @@
 -- Rode depois do 35. Pode rodar de novo sem problema.
 -- =====================================================================
 
+-- Os cupons iniciais só entram quando a tabela nasce: rodar este arquivo de novo não traz de volta
+-- um cupom que a equipe excluiu ou renomeou.
+select set_config('cmk.cupons_novos', (to_regclass('public.cupons') is null)::text, false);
+
 create table if not exists public.cupons (
   id          uuid primary key default gen_random_uuid(),
   codigo      text not null,
@@ -55,9 +59,12 @@ create policy "cupons_admin" on public.cupons
 revoke all on public.cupons from anon;
 
 -- cupons iniciais (parcerias): 10% cada
-insert into public.cupons (codigo, percentual, ativo, descricao) values
+insert into public.cupons (codigo, percentual, ativo, descricao)
+select * from (values
   ('EJNPODJOVENS', 10, true, 'Parceria Pode Jovens'),
   ('AQUIRP',       10, true, 'Parceria Aqui é Rio Preto')
+) as v(codigo, percentual, ativo, descricao)
+where current_setting('cmk.cupons_novos', true) = 'true'
 on conflict (codigo) do nothing;
 
 -- ---------------------------------------------------------------------

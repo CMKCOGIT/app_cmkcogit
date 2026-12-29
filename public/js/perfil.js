@@ -166,6 +166,7 @@
     if (email === String(perfil.email || '').toLowerCase()) return mostrarErro('Esse já é o seu e-mail atual.');
     const botao = e.target.querySelector('button[type=submit]');
     ocupado(botao, true);
+    marcarFluxoAuth(); // os links de confirmação voltam com a sessão na URL
     const { data, error } = await db.auth.updateUser({ email }, { emailRedirectTo: window.location.origin + '/perfil.html' });
     ocupado(botao, false);
     if (error) {
@@ -245,8 +246,6 @@
 
   document.getElementById('sair-todos').addEventListener('click', async () => {
     if (!window.confirm('Sair da sua conta em todos os aparelhos, inclusive neste?')) return;
-    limparPerfilCache();
-    await db.auth.signOut({ scope: 'global' });
-    window.location.href = 'login.html';
+    await sair('global');
   });
 })();

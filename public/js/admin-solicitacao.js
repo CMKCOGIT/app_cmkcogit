@@ -375,10 +375,9 @@
   }
 
   async function baixarVersao(numero) {
-    const caminho = PERS_PASTA(s.id, numero);
-    const { data, error } = await db.storage.from('arquivos').createSignedUrl(caminho, 600, { download: s.codigo + '-v' + numero + '-personalizacao.json' });
-    if (error || !data) { mostrarErro('Arquivo desta versão não encontrado no Storage.'); return; }
-    window.location.href = data.signedUrl;
+    // entrega o JSON já limpo, nunca o arquivo bruto do cliente
+    const ok = await baixarPersonalizacaoLimpa(PERS_PASTA(s.id, numero), s.codigo + '-v' + numero + '-personalizacao.json');
+    if (!ok) mostrarErro('Arquivo desta versão não encontrado no Storage.');
   }
 
   await carregar();

@@ -44,6 +44,7 @@ function filtrar(linhas, params) {
     if (['select', 'limit', 'order'].includes(k)) return true;
     const [op, ...resto] = v.split('.');
     if (op === 'eq') return String(l[k]) === resto.join('.');
+    if (op === 'is') return l[k] == null;
     throw new Error('operador não simulado: ' + op);
   }));
   if (params.get('limit')) r = r.slice(0, Number(params.get('limit')));
@@ -136,4 +137,13 @@ test('recusas: última solução, outra pessoa, já paga, item inexistente, edi�
 
   s.status = 'paga';
   assert.equal((await remover('tok-ana', { solicitacao_id: s.id, tipo: 'servico', id: 'portfolio' })).status, 409);
+});
+
+test('admin tira um item de uma aprovada com cupom: a cobrança é recalculada com o cupom', async () => {
+  const s = criarSolicitacao([{ id: 'landing-page', modelo: 'modelos-prontos' }, { id: 'portfolio', modelo: 'modelos-prontos' }]);
+  banco.cupons = [{ id: 'cup', codigo: 'AQUIRP', percentual: 10, valor_faixa: 1000, percentual_faixa: 20, ativo: true }];
+  banco.pagamentos.push({ id: 'pg1', solicitacao_id: s.id, status: 'pendente', valor: 880, valor_original: 1100, desconto_valor: 220, cupom_codigo: 'AQUIRP', cupom_id: 'cup', cupom_percentual: 20, link_pagamento: 'x', mp_preference_id: 'p' });
+  assert.equal((await remover('tok-adm', { solicitacao_id: s.id, tipo: 'servico', id: 'landing-page' })).status, 200);
+  const p = banco.pagamentos[0];
+  assert.deepEqual([p.valor_original, p.desconto_valor, p.valor, p.cupom_percentual, p.link_pagamento], [500, 50, 450, 10, null]);
 });

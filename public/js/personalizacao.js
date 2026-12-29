@@ -19,7 +19,8 @@ const PERS_PASTA = (solicitacaoId, versao) => 'solicitacoes/' + solicitacaoId + 
 async function baixarPersonalizacao(solicitacaoId, versao) {
   const { data, error } = await db.storage.from('arquivos').download(PERS_PASTA(solicitacaoId, versao));
   if (error || !data) return null;
-  try { return JSON.parse(await data.text()); } catch (_) { return null; }
+  // limpa sempre: o arquivo é escrito pelo navegador do cliente (links, imagens e cores)
+  try { return await prepararPersonalizacao(JSON.parse(await data.text())); } catch (_) { return null; }
 }
 
 // pasta do modelo no site a partir do id gravado pelo editor (landing-basica, institucional-basico, portfolio-profissional...)
@@ -61,8 +62,8 @@ function personalizacaoHtml(d, { completo = true } = {}) {
   const r = d.rotulos || {};
   const rot = (grupo, k) => (r[grupo] && r[grupo][k]) || k;
   const NOMES_COR = { primary: 'Principal', secondary: 'Secundária', accent: 'Destaque', bg: 'Fundo', heading: 'Títulos', text: 'Textos' };
-  const cores = Object.entries(d.cores || {}).filter(([, v]) => /^#[0-9a-f]{6}$/i.test(v));
-  const imagens = Object.entries(d.imagens || {}).filter(([, i]) => i && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/.test(i.src || ''));
+  const cores = Object.entries(d.cores || {}).filter(([, v]) => typeof v === 'string' && PERS_COR_OK.test(v));
+  const imagens = Object.entries(d.imagens || {}).filter(([, i]) => i && typeof i.src === 'string' && PERS_IMG_OK.test(i.src));
   const textos = Object.entries(d.textos || {});
   const links = Object.entries(d.links || {});
   const ocultas = (d.secoesOcultas || []).map((s) => rot('secoes', s));
@@ -80,7 +81,7 @@ function personalizacaoHtml(d, { completo = true } = {}) {
     </section>
     <section class="pers-bloco" aria-label="Imagens">
       <h3>Imagens enviadas <small>(${imagens.length})</small></h3>
-      ${imagens.length ? `<ul class="pers-imagens">${imagens.map(([n, i]) => `<li><a href="${i.src}" download="imagem-${esc(n)}.${(i.src.match(/^data:image\/([a-z+]+)/) || [])[1] === 'png' ? 'png' : 'webp'}"><img src="${i.src}" alt="${esc(i.alt || '')}" loading="lazy"></a><span>${esc(rot('imagens', n === 'logo' ? 'logo' : n))}</span></li>`).join('')}</ul>` : '<p data-vazio>Nenhuma imagem enviada: o site usa os espaços reservados do modelo.</p>'}
+      ${imagens.length ? `<ul class="pers-imagens">${imagens.map(([n, i]) => `<li><a href="${esc(i.src)}" download="imagem-${esc(n)}.${(i.src.match(/^data:image\/([a-z+]+)/) || [])[1] === 'png' ? 'png' : 'webp'}"><img src="${esc(i.src)}" alt="${esc(i.alt || '')}" loading="lazy"></a><span>${esc(rot('imagens', n === 'logo' ? 'logo' : n))}</span></li>`).join('')}</ul>` : '<p data-vazio>Nenhuma imagem enviada: o site usa os espaços reservados do modelo.</p>'}
     </section>
     ${ocultas.length ? `<section class="pers-bloco"><h3>Seções ocultas</h3><p>${ocultas.map(esc).join(', ')}</p></section>` : ''}
     ${estilo.length ? `<section class="pers-bloco"><h3>Fontes e botões</h3><p>${estilo.map(([k, v]) => esc(k) + ': ' + esc(v)).join(' · ')}</p></section>` : ''}

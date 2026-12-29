@@ -21,6 +21,7 @@ import { BLACK, blackDoPedido } from '../lib/black-config.js';
 import { novoToken, montarComprovante, textoWhatsApp } from '../lib/comprovante.js';
 import { createNotification } from '../lib/notificacoes.js';
 import { ABERTOS, registrarEvento } from '../lib/fluxo-solicitacao.js';
+import { cobrancaAberta, ajustarCobranca } from '../lib/cobrancas.js';
 
 const ACOES = ['simular', 'salvar', 'aprovar', 'cancelar', 'reenviar', 'analisar', 'ajustes', 'observacao'];
 const EDITAVEIS = ABERTOS;
@@ -59,7 +60,9 @@ export default async function handler(req, res) {
       return erro(res, 409, 'A solicitação mudou enquanto o modal estava aberto (o cliente ou outra pessoa mexeu). Feche e abra de novo.');
     }
 
-    if (acao === 'cancelar') return await cancelar(res, db, { s, admin, cliente, corpo });
+    // lida antes de gravar: mudando o status, o banco cancela a cobrança e apaga o link (sql/33)
+    const aberta = ['simular', 'observacao'].includes(acao) ? null : await cobrancaAberta(db, s.id);
+    if (acao === 'cancelar') return await cancelar(res, db, { s, admin, cliente, corpo, aberta });
     const quem = { autorId: admin.id, autorNome: admin.nome || admin.email, papel: 'admin', versao: s.versao_atual || 1 };
 
     if (acao === 'analisar') {
@@ -67,7 +70,7 @@ export default async function handler(req, res) {
       const agoraA = new Date().toISOString();
       const nova = await gravar(db, s, { status: 'em_analise', analise_por: admin.id, analise_em: agoraA });
       if (!nova) return conflito(res);
-      await ajustarCobranca(db, s.id, null); // em análise não há o que pagar
+      await ajustarCobranca(db, s.id, null, aberta); // em análise não há o que pagar
       await registrarEvento(db, { solicitacaoId: s.id, tipo: 'analise_iniciada', de: s.status, para: 'em_analise', mensagem: 'Análise iniciada por ' + quem.autorNome + '.', ...quem });
       await avisarCliente(db, s, { tipo: 'solicitacao_em_analise', titulo: 'Seu projeto ' + s.codigo + ' está em análise', mensagem: 'A equipe da CMK começou a analisar. Avisaremos quando terminar.', metadados: { solicitacao_id: s.id } });
       return json(res, 200, { ok: true, solicitacao: nova });
@@ -83,7 +86,7 @@ export default async function handler(req, res) {
       }
       const nova = await gravar(db, s, { status: 'ajustes_solicitados', valor_final: null, observacao_admin: msg });
       if (!nova) return conflito(res);
-      await ajustarCobranca(db, s.id, null);
+      await ajustarCobranca(db, s.id, null, aberta);
       await registrarEvento(db, { solicitacaoId: s.id, tipo: 'ajustes_solicitados', de: s.status, para: 'ajustes_solicitados', mensagem: msg, ...quem });
       await avisarCliente(db, s, { tipo: 'solicitacao_ajustes', titulo: 'A CMK pediu ajustes em ' + s.codigo, mensagem: msg + ' Abra a solicitação para editar e reenviar.', metadados: { solicitacao_id: s.id } });
       const w = cliente.telefone ? urlWhatsApp(cliente.telefone, `Olá${cliente.nome ? ', ' + String(cliente.nome).split(' ')[0] : ''}! Aqui é da CMKCOGIT, sobre o seu pedido ${s.codigo}.\n\nPrecisamos de alguns ajustes: ${msg}\n\nÉ só abrir a solicitação na plataforma, editar e reenviar.`) : null;
@@ -125,7 +128,7 @@ export default async function handler(req, res) {
         : { ...base, valor_final: null, status: aprovada ? 'em_analise' : s.status };
       const nova = await gravar(db, s, campos);
       if (!nova) return conflito(res);
-      await ajustarCobranca(db, s.id, campos.status === 'aguardando_pagamento' ? campos.valor_final : null);
+      await ajustarCobranca(db, s.id, campos.status === 'aguardando_pagamento' ? campos.valor_final : null, aberta);
       return json(res, 200, { ok: true, solicitacao: nova });
     }
 
@@ -153,7 +156,7 @@ export default async function handler(req, res) {
     const nova = await gravar(db, s, campos);
     if (!nova) return conflito(res);
     // proposta com alterações: nada fica pagável até o cliente aprovar (a cobrança nasce no checkout)
-    await ajustarCobranca(db, s.id, alterou ? null : valorFinal);
+    await ajustarCobranca(db, s.id, alterou ? null : valorFinal, aberta);
 
     await registrarEvento(db, {
       solicitacaoId: s.id, tipo: alterou ? 'aguardando_cliente' : 'aprovada', de: s.status, para: campos.status, ...quem,
@@ -178,7 +181,7 @@ export default async function handler(req, res) {
   }
 }
 
-async function cancelar(res, db, { s, admin, cliente, corpo }) {
+async function cancelar(res, db, { s, admin, cliente, corpo, aberta }) {
   const motivo = texto(corpo.motivo, 500) || null;
   const mensagem = texto(corpo.mensagem, 1000) || null;
   const nova = await gravar(db, s, {
@@ -189,7 +192,7 @@ async function cancelar(res, db, { s, admin, cliente, corpo }) {
     observacao_admin: mensagem || s.observacao_admin
   });
   if (!nova) return conflito(res);
-  await db.atualizar('pagamentos', { solicitacao_id: 'eq.' + s.id, status: 'eq.pendente' }, { status: 'cancelado', link_pagamento: null });
+  await ajustarCobranca(db, s.id, null, aberta);
   await registrarEvento(db, { solicitacaoId: s.id, tipo: 'cancelada', de: s.status, para: 'cancelada', autorId: admin.id, autorNome: admin.nome || admin.email, papel: 'admin', mensagem: [motivo, mensagem].filter(Boolean).join(' · ') || 'Cancelada pela equipe.' });
   await avisarCliente(db, s, {
     tipo: 'solicitacao_cancelada', titulo: 'Pedido ' + s.codigo + ' cancelado',
@@ -207,14 +210,6 @@ function gravar(db, s, campos) {
 }
 function conflito(res) {
   return erro(res, 409, 'A solicitação mudou enquanto você editava. Feche o modal e abra de novo.');
-}
-
-// Cobrança pendente acompanha o valor (link antigo descartado) ou é cancelada (volta à validação)
-function ajustarCobranca(db, solId, valor) {
-  const filtro = { solicitacao_id: 'eq.' + solId, status: 'eq.pendente' };
-  return valor != null
-    ? db.atualizar('pagamentos', filtro, { valor, link_pagamento: null, mp_preference_id: null })
-    : db.atualizar('pagamentos', filtro, { status: 'cancelado', link_pagamento: null, mp_preference_id: null });
 }
 
 // O que saiu da seleção entra no histórico "Itens retirados" (pela equipe)

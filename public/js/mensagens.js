@@ -76,9 +76,19 @@
     return d.length >= 12 ? d : '';
   };
   const urlWhats = (fone, msg) => 'https://wa.me/' + (fone || '') + '?text=' + encodeURIComponent(msg);
-  const rascunhoChave = (id) => 'cmk_rascunho_' + id;
-  const lerRascunho = (id) => { try { return localStorage.getItem(rascunhoChave(id)) || ''; } catch (_) { return ''; } };
-  const salvarRascunho = (id, v) => { try { if (v) localStorage.setItem(rascunhoChave(id), v); else localStorage.removeItem(rascunhoChave(id)); } catch (_) {} };
+  // Rascunho: só nesta aba, desta pessoa, e lembrando se era nota interna (sair da conta apaga)
+  const rascunhoChave = (id) => 'cmk_rascunho_' + perfil.id + '_' + id;
+  const lerRascunho = (id) => {
+    try { const r = JSON.parse(sessionStorage.getItem(rascunhoChave(id))); return { texto: (r && r.texto) || '', interna: Boolean(r && r.interna) }; } catch (_) { return { texto: '', interna: false }; }
+  };
+  const salvarRascunho = (id, v) => {
+    try {
+      if (v) sessionStorage.setItem(rascunhoChave(id), JSON.stringify({ texto: v, interna: $('msg-interna').checked }));
+      else sessionStorage.removeItem(rascunhoChave(id));
+    } catch (_) {}
+  };
+  // rascunhos da versão antiga ficavam no navegador, sem dono
+  try { Object.keys(localStorage).filter((k) => k.startsWith('cmk_rascunho_')).forEach((k) => localStorage.removeItem(k)); } catch (_) {}
   const telaPequena = () => window.matchMedia('(max-width: 767.98px)').matches;
   // um painel por vez quando a área do chat é estreita (mesmo limite da container query do CSS)
   const umaColuna = () => (document.querySelector('body.app > main')?.clientWidth || window.innerWidth) < 820;
@@ -153,7 +163,12 @@
     let c = estado.conversas.find((x) => x.id === id);
     if (!c) { await carregarConversas(); c = estado.conversas.find((x) => x.id === id); }
     if (!c) { toast('Conversa não encontrada.', 'erro'); return; }
-    if (estado.atual && estado.atual.id !== id) { salvarRascunho(estado.atual.id, texto.value); cancelarEdicao(); limparAnexos(); }
+    if (estado.atual && estado.atual.id !== id) {
+      if (gravacao.rec) { pararGravacao(true); toast('A gravação foi descartada porque você trocou de conversa.', 'erro'); }
+      if (!estado.editando) salvarRascunho(estado.atual.id, texto.value);
+      cancelarEdicao();
+      limparAnexos();
+    }
     estado.atual = c;
     estado.mensagens = [];
     fecharIa();
@@ -177,9 +192,10 @@
 
     const podeNota = ADMIN && c.tipo === 'cliente';
     $('chave-nota').hidden = !podeNota;
-    $('msg-interna').checked = false;
+    const rascunho = lerRascunho(id);
+    $('msg-interna').checked = podeNota && rascunho.interna;
     atualizarModoNota();
-    texto.value = lerRascunho(id);
+    texto.value = rascunho.texto;
     ajustarAltura();
     atualizarBotoes();
 
@@ -571,7 +587,11 @@
     $('faixa-nota').hidden = !nota;
     texto.placeholder = nota ? 'Escreva uma nota para a equipe' : 'Escreva uma mensagem';
   }
-  $('msg-interna').addEventListener('change', () => { atualizarModoNota(); texto.focus(); });
+  $('msg-interna').addEventListener('change', () => {
+    atualizarModoNota();
+    if (estado.atual && !estado.editando) salvarRascunho(estado.atual.id, texto.value);
+    texto.focus();
+  });
   texto.addEventListener('input', () => {
     ajustarAltura();
     atualizarBotoes();
@@ -597,6 +617,7 @@
     if (!corpo && !anexos.length) return;
     const interna = $('msg-interna').checked;
     const ctx = contexto();
+    const conversa = estado.atual.id; // o envio termina nesta conversa, mesmo que a pessoa abra outra
     texto.value = '';
     salvarRascunho(estado.atual.id, '');
     limparAnexos();
@@ -606,8 +627,8 @@
     $('msg-assunto').value = ''; // o assunto vale para esta mensagem; o projeto continua escolhido
     marcarSelecionados();
     atualizarAtalhos();
-    if (corpo) await enviarTexto(corpo, interna, null, ctx);
-    for (const f of anexos) await enviarArquivo(f, { interna, tipo: 'arquivo', ctx });
+    if (corpo) await enviarTexto(corpo, interna, null, ctx, conversa);
+    for (const f of anexos) await enviarArquivo(f, { conversa, interna, tipo: 'arquivo', ctx });
   });
 
   function provisoria(campos) {
@@ -615,12 +636,15 @@
       id: 'tmp-' + Math.random().toString(36).slice(2), conversa_id: estado.atual.id, autor_id: perfil.id,
       autor_nome: perfil.nome, autor_papel: perfil.role, created_at: new Date().toISOString(), _pendente: true, ...campos
     };
-    estado.mensagens.push(m);
-    renderMensagens();
-    irParaFim();
+    if (estado.atual && estado.atual.id === m.conversa_id) {
+      estado.mensagens.push(m);
+      renderMensagens();
+      irParaFim();
+    }
     return m;
   }
   function trocarProvisoria(tmp, real, erro) {
+    if (!estado.atual || estado.atual.id !== tmp.conversa_id) return; // outra conversa na tela: ela carrega do banco ao abrir
     const i = estado.mensagens.findIndex((x) => x.id === tmp.id);
     if (real) {
       const dup = estado.mensagens.findIndex((x) => x.id === real.id);
@@ -631,9 +655,9 @@
     renderMensagens();
   }
 
-  async function enviarTexto(corpo, interna, tmpExistente, ctx = {}) {
+  async function enviarTexto(corpo, interna, tmpExistente, ctx = {}, conversa = estado.atual.id) {
     const c = { projeto_id: ctx.projeto_id || (tmpExistente && tmpExistente.projeto_id) || null, assunto: ctx.assunto || (tmpExistente && tmpExistente.assunto) || null };
-    const tmp = tmpExistente || provisoria({ tipo: 'texto', corpo, interna, ...c });
+    const tmp = tmpExistente || provisoria({ conversa_id: conversa, tipo: 'texto', corpo, interna, ...c });
     const { data, error } = await db.from('mensagens')
       .insert({ conversa_id: tmp.conversa_id, autor_id: perfil.id, tipo: 'texto', corpo, interna, ...c })
       .select(CAMPOS).single();
@@ -643,10 +667,9 @@
     return data;
   }
 
-  async function enviarArquivo(arquivo, { interna, tipo, duracaoSeg = null, nome = null, ctx = contexto() }) {
-    const conversa = estado.atual.id;
+  async function enviarArquivo(arquivo, { conversa, interna, tipo, duracaoSeg = null, nome = null, ctx = contexto() }) {
     const nomeFinal = nome || arquivo.name || 'arquivo';
-    const tmp = provisoria({ tipo, interna, anexo_nome: nomeFinal, anexo_tamanho: arquivo.size, anexo_mime: arquivo.type, duracao_seg: duracaoSeg, projeto_id: ctx.projeto_id, assunto: ctx.assunto });
+    const tmp = provisoria({ conversa_id: conversa, tipo, interna, anexo_nome: nomeFinal, anexo_tamanho: arquivo.size, anexo_mime: arquivo.type, duracao_seg: duracaoSeg, projeto_id: ctx.projeto_id, assunto: ctx.assunto });
     const seguro = nomeFinal.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '-').slice(-80) || 'arquivo';
     const caminho = `${conversa}/${interna ? 'interno' : 'publico'}/${crypto.randomUUID()}-${seguro}`;
     const up = await db.storage.from(BUCKET).upload(caminho, arquivo, { contentType: arquivo.type || 'application/octet-stream' });
@@ -684,7 +707,7 @@
     estado.editando = null;
     $('faixa-edicao').hidden = true;
     $('chave-nota').classList.remove('msg-desativado');
-    texto.value = estado.atual ? lerRascunho(estado.atual.id) : '';
+    texto.value = estado.atual ? lerRascunho(estado.atual.id).texto : '';
     ajustarAltura();
     atualizarBotoes();
   }
@@ -816,10 +839,11 @@
   // ---------------------------------------------------------------
   // Áudio
   // ---------------------------------------------------------------
-  const gravacao = { rec: null, pedacos: [], inicio: 0, timer: null, stream: null, contexto: null, descartar: false };
+  const gravacao = { rec: null, pedacos: [], inicio: 0, timer: null, stream: null, contexto: null, descartar: false, conversa: null };
   if (!PODE_GRAVAR) $('btn-gravar').hidden = true;
   $('btn-gravar').addEventListener('click', async () => {
     if (!estado.atual) return;
+    const conversa = estado.atual.id; // o áudio vai para a conversa em que a gravação começou (trocar descarta)
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -827,9 +851,10 @@
       toast(e.name === 'NotAllowedError' ? 'Permita o uso do microfone no navegador para gravar.' : 'Não foi possível acessar o microfone.', 'erro');
       return;
     }
+    if (!estado.atual || estado.atual.id !== conversa) { stream.getTracks().forEach((t) => t.stop()); return; } // trocou de conversa enquanto autorizava
     const tipo = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
     const rec = new MediaRecorder(stream, tipo ? { mimeType: tipo, audioBitsPerSecond: 64000 } : undefined);
-    Object.assign(gravacao, { rec, pedacos: [], inicio: Date.now(), stream, descartar: false });
+    Object.assign(gravacao, { rec, pedacos: [], inicio: Date.now(), stream, descartar: false, conversa });
     rec.addEventListener('dataavailable', (ev) => { if (ev.data && ev.data.size) gravacao.pedacos.push(ev.data); });
     rec.addEventListener('stop', finalizarGravacao);
     rec.start(250);
@@ -886,6 +911,8 @@
     const seg = Math.round((Date.now() - gravacao.inicio) / 1000);
     const mime = (gravacao.rec.mimeType || 'audio/webm').split(';')[0];
     const blob = new Blob(gravacao.pedacos, { type: mime });
+    const { conversa } = gravacao;
+    const interna = $('msg-interna').checked;
     gravacao.rec = null;
     texto.focus({ preventScroll: true });
     if (gravacao.descartar) return;
@@ -895,7 +922,7 @@
     const ctx = contexto();
     $('msg-assunto').value = '';
     marcarSelecionados();
-    await enviarArquivo(new File([blob], nome, { type: mime }), { interna: $('msg-interna').checked, tipo: 'audio', duracaoSeg: seg, nome, ctx });
+    await enviarArquivo(new File([blob], nome, { type: mime }), { conversa, interna, tipo: 'audio', duracaoSeg: seg, nome, ctx });
     atualizarAtalhos();
   }
   $('btn-enviar-audio').addEventListener('click', () => pararGravacao(false));
