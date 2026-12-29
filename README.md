@@ -47,7 +47,7 @@ cmkcogit.com.br  ──"Continuar na plataforma"──►  app.cmkcogit.com.br/c
 | `inicio.html` | cliente | Botão "Montar nova solução", resumo, atualizações dos projetos (notificações), próximo passo, dicas de funcionalidades com preço (e faixa de oferta no topo) e suporte |
 | `continuar.html` | cliente | Minhas solicitações: recebe a solução do site, pagar ou aguardar validação |
 | `pagamentos.html` | cliente | Cobranças, pagar, "Já paguei — verificar" |
-| `pagar.html?pagamento=...` | cliente | **Página de pagamento da CMK**: resumo do pedido, cupom e o formulário do Mercado Pago (Pix, cartão até 12x, débito e boleto) dentro da plataforma. Mostra o QR Code/copia e cola do Pix e o boleto com a cara da CMK e confirma sozinha. Sem `MP_PUBLIC_KEY`, o pagamento segue pelo site do Mercado Pago (Checkout Pro), como antes |
+| `pagar.html?pagamento=...` | cliente | **Página de pagamento da CMK**: checkout próprio em etapas (forma de pagamento → dados → confirmação), resumo do pedido e cupom. Pix e cartão (crédito até 12x ou débito) com a cara da CMK, processados pela API do Mercado Pago; sem pedir endereço (o serviço é online). Mostra o QR Code/copia e cola do Pix e confirma sozinha. Sem `MP_PUBLIC_KEY`, o pagamento segue pelo site do Mercado Pago (Checkout Pro), como antes |
 | `projetos.html` | cliente | Sites/soluções adquiridos com % de progresso, previsão de entrega e atalho para o repositório |
 | `projeto.html?id=...` | cliente/admin | Tudo sobre o produto: etapas, prazo, domínio, pendências, repositório, funcionalidades, pagamentos. Admin avança etapa, muda status/previsão/domínio e cria pendências |
 | `projeto.html?id=...#repositorio` | cliente/admin | Repositório do projeto: a equipe envia código e entregas, o cliente envia documentação (até 50 MB por arquivo); cada lado é avisado |
@@ -462,8 +462,18 @@ A função antiga `admin_decidir_solicitacao` (sql/08), que aprovava sem histór
 ### Pagamento na página da CMK (pagar.html)
 
 Antes o cliente era levado para o site do Mercado Pago. Agora, com `MP_PUBLIC_KEY` configurada, "Pagar" abre
-`pagar.html`, com a identidade da CMK: resumo do pedido e cupom à direita e, no meio, o **Payment Brick** do Mercado
-Pago (formulário oficial, carregado de `sdk.mercadopago.com`) com Pix, cartão de crédito (até 12x), débito e boleto.
+`pagar.html`: um checkout **próprio da CMK** (sem formulário com cara de Mercado Pago), em três etapas — forma de
+pagamento, dados, confirmação — com o resumo do pedido e o cupom à direita. O Mercado Pago fica por baixo, só pela API:
+
+- **Pix:** um clique em "Gerar Pix"; o servidor cria o pagamento e a página mostra o QR Code.
+- **Cartão (crédito até 12x ou débito):** número, validade e código ficam em **Secure Fields** do MercadoPago.js
+  (campos em iframe, estilizados como os campos da CMK). A bandeira e as parcelas (`getPaymentMethods`,
+  `getInstallments`) aparecem sozinhas; o cliente digita só o nome impresso e o CPF/CNPJ do titular (exigência do
+  Mercado Pago). O navegador troca o cartão por um token de uso único e envia também o identificador do aparelho
+  (`X-meli-session-id`), que ajuda a análise antifraude a aprovar.
+- **Sem endereço:** o serviço da CMK é todo online, então a página não pede CEP nem endereço. Por isso o **boleto** não
+  está nesta página (o boleto registrado do Mercado Pago exige endereço): quem quiser boleto usa o link "Prefere pagar
+  pelo site do Mercado Pago?".
 
 - **Segurança:** os dados do cartão são digitados em campos do próprio Mercado Pago e viram um *token*: nem a página da
   CMK nem o servidor veem o número do cartão. O servidor (`/api/checkout`, ação `pagar_plataforma`) cria o pagamento em
@@ -473,11 +483,10 @@ Pago (formulário oficial, carregado de `sdk.mercadopago.com`) com Pix, cartão 
 - **Pix:** a página mostra o QR Code e o copia e cola, vale 1 hora e confirma sozinha (consulta o Mercado Pago a cada
   poucos segundos). Reabriu a página? O mesmo Pix aparece de novo. Mudou o valor (cupom) ou escolheu outra forma? O Pix
   anterior é **cancelado** no Mercado Pago, para não ficar um QR Code antigo pagável.
-- **Boleto:** linha digitável com "Copiar" e o botão "Abrir boleto" (pede nome e endereço com CEP, exigência do boleto
-  registrado).
 - **Cartão recusado:** a página explica o motivo (limite, dados errados, banco pediu autorização...) e deixa tentar de novo.
-- **Plano B:** o botão "Pagar pelo site do Mercado Pago" continua na página (Checkout Pro), e é usado sozinho quando a
-  Public Key não está configurada ou o formulário não carrega (ex.: bloqueador de anúncios).
+- **Plano B:** o link "Prefere pagar pelo site do Mercado Pago?" continua na página (Checkout Pro), e vira o botão
+  principal quando a Public Key não está configurada. Se o MercadoPago.js não carregar (ex.: bloqueador de anúncios),
+  só o cartão fica indisponível: o Pix não depende dele.
 - O `vercel.json` libera no CSP os domínios do Mercado Pago (`sdk.mercadopago.com`, `*.mercadopago.com`,
   `*.mercadolibre.com`, `*.mlstatic.com`). Se o formulário não aparecer em produção, abra o console do navegador e veja
   se algum domínio foi bloqueado pelo CSP.

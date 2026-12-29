@@ -1,12 +1,15 @@
 // =====================================================================
 // pagar.js — página de pagamento da CMK (pagar.html?pagamento=<id>)
-// Resumo do pedido e cupom (blocoCupom, app.js) + o formulário do Mercado Pago (Payment Brick)
-// dentro da página. O Brick transforma o cartão em token no navegador; o servidor cria o
-// pagamento (/api/checkout, acao 'pagar_plataforma') e devolve o status, o QR Code do Pix ou
-// o boleto, que esta página mostra com a cara da CMK. A confirmação é sempre do servidor
-// (/api/verificar-pagamento, consultando o Mercado Pago), nunca do navegador.
-// Sem a Public Key (MP_PUBLIC_KEY), ou se o Mercado Pago não carregar, o botão
-// "Pagar pelo site do Mercado Pago" continua levando ao Checkout Pro.
+// Checkout com a cara da CMK: escolha da forma (Pix ou cartão; sem endereço: o serviço é todo online), formulário próprio e
+// resumo do pedido com cupom (blocoCupom, app.js). Quem processa é o Mercado Pago, por API:
+//  - Pix: o servidor cria o pagamento (/api/checkout, acao 'pagar_plataforma') e devolve o
+//    QR Code, que esta página mostra.
+//  - Cartão: número, validade e código ficam em "Secure Fields" do MercadoPago.js (campos
+//    em iframe, estilizados como os nossos). O navegador troca o cartão por um token de uso
+//    único e só o token vai para o servidor: a CMK nunca vê o número do cartão.
+// A confirmação é sempre do servidor (/api/verificar-pagamento), nunca do navegador.
+// Boleto (que exige endereço) e a falta da Public Key (MP_PUBLIC_KEY): "Prefere pagar pelo
+// site do Mercado Pago?" leva ao Checkout Pro.
 // =====================================================================
 (async function () {
   const perfil = await protegerPagina();
@@ -14,14 +17,20 @@
 
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const SDK = 'https://sdk.mercadopago.com/js/v2';
+  const MAX_PARCELAS = 12;
   const $ = (id) => document.getElementById(id);
   const grade = $('grade-pagar');
-  const brickEl = $('brick-pagamento');
+  const checkout = $('pagar-checkout');
   const resultado = $('pagar-resultado');
   const carregando = $('pagar-carregando');
-  let controle = null;     // Brick montado (para desmontar ao trocar o valor ou mostrar o resultado)
+  const forms = { pix: $('form-pix'), cartao: $('form-cartao') };
+  const TITULOS = { pix: 'Pagar com Pix', cartao: 'Dados do cartão' };
+  const ESCOLHIDO = { pix: 'Pix · aprovação na hora', cartao: 'Cartão de crédito ou débito' };
   let sdkPromessa = null;
+  let mp = null;           // instância do MercadoPago.js (só para o cartão)
+  let campos = null;       // Secure Fields montados
   let parar = null;        // encerra o acompanhamento do Pix/análise em andamento
+  const cartao = { bin: null, lista: [], metodo: null, tipo: 'credit_card', emissor: null, validos: {} };
 
   $('falar-conosco').href = linkWhatsApp(`Olá! Sou ${perfil.nome || 'cliente'} (${perfil.email || ''}) e preciso de ajuda com um pagamento na plataforma COGIT.`);
   $('ver-politica').addEventListener('click', () => Reembolso.mostrarPolitica());
@@ -42,11 +51,11 @@
   }
   grade.hidden = false;
   $('pagar-descricao').textContent = resumo.descricao || '';
-  const cupom = blocoCupom($('bloco-cupom'), resumo, { prefixo: 'pagar', aoMudar: () => { if (!resultado.hidden) return; montarBrick(); } });
+  const cupom = blocoCupom($('bloco-cupom'), resumo, { prefixo: 'pagar', aoMudar: () => atualizarValor() });
+  const valor = () => Number(cupom.resumo().valor_final);
 
   // ---- "Pagar pelo site do Mercado Pago" (Checkout Pro): sempre disponível ----
-  $('pagar-mp').addEventListener('click', async () => {
-    const btn = $('pagar-mp');
+  async function irParaMercadoPago(btn) {
     ocupado(btn, true, 'Abrindo o Mercado Pago...');
     try {
       const r = await api('checkout', alvo);
@@ -57,21 +66,78 @@
       if (e.dados && e.dados.codigo === 'cupom_alterado') { cupom.atualizar(e.dados); cupom.mensagem(e.message, 'erro'); return; }
       mostrarErro(e.message);
     }
-  });
+  }
+  $('pagar-mp').addEventListener('click', (ev) => irParaMercadoPago(ev.currentTarget));
+  $('pagar-mp-principal').addEventListener('click', (ev) => irParaMercadoPago(ev.currentTarget));
 
   const naPlataforma = Boolean(resumo.pagar_na_plataforma && CFG.mpPublicKey);
   if (!naPlataforma) return semPlataforma();
 
-  // Pix/boleto já gerado e ainda não pago: mostra de novo (o cliente pode trocar a forma)
-  if (resumo.em_andamento) {
-    carregando.innerHTML = '';
-    mostrarResultado(resumo.em_andamento);
-  } else {
-    montarBrick();
+  // ---- dados que já conhecemos ----
+  mascarar($('cartao-documento'), formatarDocumento);
+
+  // ---- escolha da forma de pagamento ----
+  document.querySelectorAll('input[name=metodo]').forEach((r) => r.addEventListener('change', () => escolher(r.value)));
+  document.querySelectorAll('input[name=tipo-cartao]').forEach((r) => r.addEventListener('change', () => { cartao.tipo = r.value; aplicarMetodo(); }));
+  forms.pix.addEventListener('submit', (ev) => { ev.preventDefault(); pagarPix(); });
+  forms.cartao.addEventListener('submit', (ev) => { ev.preventDefault(); pagarCartao(); });
+  forms.cartao.querySelector('[data-tentar-cartao]').addEventListener('click', () => { sdkPromessa = null; prepararCartao(); });
+  // os rótulos dos campos em iframe focam o campo
+  [['rot-numero', 'numero'], ['rot-validade', 'validade'], ['rot-cvv', 'cvv']].forEach(([rot, nome]) => {
+    $(rot).addEventListener('click', () => { try { campos && campos[nome].focus(); } catch (_) { /* sem foco programático */ } });
+  });
+
+  atualizarValor();
+  carregarSdk().catch(() => {}); // já vai baixando (o cartão fica pronto mais rápido)
+
+  // Pix (ou boleto do Checkout Pro) já gerado e ainda não pago: mostra de novo (o cliente pode trocar a forma)
+  if (resumo.em_andamento) mostrarResultado(resumo.em_andamento);
+  else escolher('pix');
+
+  function escolher(metodo) {
+    for (const [nome, f] of Object.entries(forms)) f.hidden = nome !== metodo;
+    const radio = document.querySelector(`input[name=metodo][value=${metodo}]`);
+    if (!radio) return escolher('pix');
+    radio.checked = true;
+    document.querySelector('[data-titulo-dados]').textContent = TITULOS[metodo];
+    document.querySelector('[data-metodo-escolhido]').textContent = 'Forma de pagamento: ' + ESCOLHIDO[metodo];
+    limparErro(forms[metodo]);
+    etapa(2);
+    if (metodo === 'cartao') prepararCartao();
+  }
+
+  function etapa(n) {
+    document.querySelectorAll('#pagar-etapas li').forEach((li) => {
+      const i = Number(li.dataset.etapa);
+      if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      li.toggleAttribute('data-feito', i < n);
+    });
+  }
+
+  function atualizarValor() {
+    document.querySelectorAll('[data-valor]').forEach((el) => { el.textContent = brl(valor()); });
+    if (cartao.metodo && cartao.tipo === 'credit_card') carregarParcelas();
+  }
+
+  function mascarar(campo, fmt) {
+    campo.addEventListener('input', () => { campo.value = fmt(campo.value); });
+  }
+
+  function erroForm(form, texto) {
+    const el = form.querySelector('[data-erro]');
+    el.textContent = texto || '';
+    if (texto) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function limparErro(form) { erroForm(form, ''); form.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid')); }
+  function invalido(campo, form, texto) {
+    campo.setAttribute('aria-invalid', 'true');
+    campo.focus();
+    erroForm(form, texto);
+    return false;
   }
 
   // ===================================================================
-  // Payment Brick
+  // MercadoPago.js (só o cartão depende dele)
   // ===================================================================
   function carregarSdk() {
     if (window.MercadoPago) return Promise.resolve();
@@ -81,96 +147,228 @@
         s.src = SDK;
         s.async = true;
         s.onload = () => (window.MercadoPago ? ok() : falha(new Error('sdk')));
-        s.onerror = () => { sdkPromessa = null; falha(new Error('sdk')); };
+        s.onerror = () => { sdkPromessa = null; s.remove(); falha(new Error('sdk')); };
         document.head.appendChild(s);
       });
     }
     return sdkPromessa;
   }
 
-  async function desmontar() {
-    if (controle) {
-      try { await controle.unmount(); } catch (_) { /* já saiu */ }
-      controle = null;
-    }
-    brickEl.innerHTML = '';
-  }
-
-  async function montarBrick() {
-    await desmontar();
-    resultado.hidden = true;
-    resultado.innerHTML = '';
-    brickEl.hidden = false;
-    $('linha-pagar-mp').hidden = false;
-    carregando.innerHTML = carregandoCogit('Carregando as formas de pagamento...');
+  async function prepararCartao() {
+    const caixa = forms.cartao.querySelector('[data-sem-cartao]');
+    const corpo = forms.cartao.querySelector('[data-campos-cartao]');
+    const botao = forms.cartao.querySelector('button[type=submit]');
+    if (campos) return;
+    caixa.hidden = true;
+    corpo.hidden = false;
+    botao.disabled = true;
+    forms.cartao.setAttribute('aria-busy', 'true');
     try {
       await carregarSdk();
-      const mp = new window.MercadoPago(CFG.mpPublicKey, { locale: 'pt-BR' });
-      const atual = cupom.resumo();
-      controle = await mp.bricks().create('payment', 'brick-pagamento', {
-        initialization: { amount: Number(atual.valor_final), payer: { email: perfil.email || '' } },
-        customization: {
-          paymentMethods: { bankTransfer: ['pix'], creditCard: 'all', debitCard: 'all', ticket: ['bolbradesco'], maxInstallments: 12 },
-          // identidade CMK: marinho, grafite, cantos retos
-          visual: {
-            style: {
-              theme: 'default',
-              customVariables: {
-                baseColor: '#1A2C52', baseColorFirstVariant: '#13213E', baseColorSecondVariant: '#2E4270',
-                textPrimaryColor: '#121314', textSecondaryColor: '#55595E', buttonTextColor: '#FFFFFF',
-                errorColor: '#B42318', successColor: '#1E7A4C',
-                outlinePrimaryColor: '#D9DAD6', outlineSecondaryColor: '#8A8D91',
-                formBackgroundColor: '#FFFFFF', inputBackgroundColor: '#FFFFFF',
-                borderRadiusSmall: '2px', borderRadiusMedium: '2px', borderRadiusLarge: '2px'
-              }
-            }
-          }
-        },
-        callbacks: {
-          onReady: () => { carregando.innerHTML = ''; },
-          onSubmit: ({ selectedPaymentMethod, formData }) => enviar(selectedPaymentMethod, formData),
-          onError: (e) => { console.warn('Mercado Pago:', e && e.message); }
-        }
-      });
+      if (!mp) mp = new window.MercadoPago(CFG.mpPublicKey, { locale: 'pt-BR' });
+      montarCampos();
+      botao.disabled = false;
     } catch (e) {
-      console.warn('Mercado Pago não carregou:', e && e.message);
-      semPlataforma('Não conseguimos carregar o formulário do Mercado Pago (conexão ou bloqueador de anúncios). Você pode pagar pela tela do Mercado Pago:');
+      console.warn('MercadoPago.js não carregou:', e && e.message);
+      caixa.hidden = false;
+      corpo.hidden = true;
+    } finally {
+      forms.cartao.removeAttribute('aria-busy');
     }
+  }
+
+  function montarCampos() {
+    // o iframe não enxerga as fontes da página: fonte do sistema, mesmo tamanho e cor dos nossos campos
+    const style = { height: '100%', padding: '0 16px', fontSize: '16px', fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif', color: '#121314', placeholderColor: '#8A8D91' };
+    campos = {
+      numero: mp.fields.create('cardNumber', { placeholder: '0000 0000 0000 0000', style }).mount('mp-numero'),
+      validade: mp.fields.create('expirationDate', { placeholder: 'MM/AA', style }).mount('mp-validade'),
+      cvv: mp.fields.create('securityCode', { placeholder: '123', style }).mount('mp-cvv')
+    };
+    const caixas = { numero: $('mp-numero'), validade: $('mp-validade'), cvv: $('mp-cvv') };
+    for (const [nome, campo] of Object.entries(campos)) {
+      const caixa = caixas[nome];
+      campo.on('focus', () => caixa.setAttribute('data-foco', ''));
+      campo.on('blur', () => caixa.removeAttribute('data-foco'));
+      campo.on('validityChange', (ev) => {
+        const erros = (ev && ev.errorMessages) || [];
+        cartao.validos[nome] = erros.length === 0;
+        caixa.toggleAttribute('data-invalido', erros.length > 0);
+        forms.cartao.querySelector(`[data-erro-${nome}]`).textContent = erros.length ? textoErroCampo(nome) : '';
+      });
+    }
+    campos.numero.on('binChange', aoMudarBin);
+  }
+
+  function textoErroCampo(nome) {
+    return { numero: 'Confira o número do cartão.', validade: 'Confira a validade (MM/AA).', cvv: 'Confira o código de segurança.' }[nome];
+  }
+
+  async function aoMudarBin(ev) {
+    const bin = ev && ev.bin;
+    if (!bin) {
+      Object.assign(cartao, { bin: null, lista: [], metodo: null, emissor: null });
+      mostrarBandeira(null);
+      parcelasVazias('Digite o número do cartão');
+      return;
+    }
+    if (bin === cartao.bin) return;
+    cartao.bin = bin;
+    try {
+      const r = await mp.getPaymentMethods({ bin });
+      if (cartao.bin !== bin) return; // o cliente já mudou o número
+      cartao.lista = (r && r.results) || [];
+      aplicarMetodo();
+    } catch (_) {
+      cartao.lista = [];
+      aplicarMetodo();
+    }
+  }
+
+  // Crédito ou débito: escolhe a forma do Mercado Pago que corresponde ao cartão digitado
+  function aplicarMetodo() {
+    const linhaParcelas = forms.cartao.querySelector('[data-linha-parcelas]');
+    linhaParcelas.hidden = cartao.tipo === 'debit_card';
+    if (!cartao.bin) return;
+    const m = cartao.lista.find((x) => x.payment_type_id === cartao.tipo) || null;
+    cartao.metodo = m;
+    erroForm(forms.cartao, '');
+    if (!m) {
+      mostrarBandeira(null);
+      parcelasVazias('Cartão não reconhecido');
+      if (cartao.lista.length) erroForm(forms.cartao, cartao.tipo === 'debit_card' ? 'Este cartão não aceita débito online. Escolha Crédito.' : 'Este cartão não aceita crédito online. Escolha Débito.');
+      return;
+    }
+    mostrarBandeira(m);
+    const cfg = (m.settings && m.settings[0]) || null;
+    try {
+      if (cfg && cfg.card_number) campos.numero.update({ settings: cfg.card_number });
+      if (cfg && cfg.security_code) campos.cvv.update({ settings: cfg.security_code });
+    } catch (_) { /* versão do SDK sem update: segue com a validação padrão */ }
+    cartao.emissor = m.issuer && m.issuer.id ? m.issuer.id : null;
+    if (cartao.tipo === 'credit_card') carregarParcelas();
+  }
+
+  function mostrarBandeira(m) {
+    const el = forms.cartao.querySelector('[data-bandeira]');
+    if (!m) { el.hidden = true; el.innerHTML = ''; return; }
+    const img = /^https:\/\/[\w.-]*(mlstatic|mercadopago|mercadolibre)\.com\//.test(m.secure_thumbnail || '') ? `<img src="${esc(m.secure_thumbnail)}" alt="" width="32" height="20">` : '';
+    el.innerHTML = `${img}<span>${esc(m.name || '')}</span>`;
+    el.hidden = false;
+  }
+
+  function parcelasVazias(texto) {
+    const sel = $('cartao-parcelas');
+    sel.innerHTML = `<option value="1">${esc(texto)}</option>`;
+    sel.disabled = true;
+  }
+
+  async function carregarParcelas() {
+    const sel = $('cartao-parcelas');
+    const bin = cartao.bin;
+    const total = valor();
+    parcelasVazias('Calculando as parcelas...');
+    try {
+      const r = await mp.getInstallments({ amount: String(total), bin, paymentTypeId: 'credit_card' });
+      if (cartao.bin !== bin || valor() !== total) return;
+      const custos = ((r && r[0] && r[0].payer_costs) || []).filter((c) => c.installments >= 1 && c.installments <= MAX_PARCELAS);
+      if (!custos.length) throw new Error('sem parcelas');
+      sel.innerHTML = custos.map((c) => `<option value="${c.installments}">${esc(c.recommended_message || `${c.installments}x de ${brl(c.installment_amount)}`)}</option>`).join('');
+      sel.disabled = false;
+    } catch (_) {
+      sel.innerHTML = `<option value="1">1x de ${esc(brl(total))}</option>`;
+      sel.disabled = false;
+    }
+  }
+
+  // ===================================================================
+  // Envio: Pix e cartão
+  // ===================================================================
+  async function pagarPix() {
+    limparErro(forms.pix);
+    await enviar(forms.pix, 'bank_transfer', { payment_method_id: 'pix', transaction_amount: valor(), payer: { email: perfil.email || '' } });
+  }
+
+  async function pagarCartao() {
+    const f = forms.cartao;
+    limparErro(f);
+    if (!campos) return erroForm(f, 'O pagamento com cartão ainda está carregando. Aguarde um instante.');
+    if (!cartao.bin || !cartao.metodo) return erroForm(f, cartao.bin ? 'Não reconhecemos este cartão para a opção escolhida.' : 'Digite o número do cartão.');
+    for (const nome of ['numero', 'validade', 'cvv']) {
+      if (cartao.validos[nome] === false) return erroForm(f, textoErroCampo(nome));
+    }
+    const nome = $('cartao-nome').value.trim().replace(/\s+/g, ' ');
+    const doc = $('cartao-documento').value.replace(/\D/g, '');
+    if (nome.length < 3 || !/\s/.test(nome)) return invalido($('cartao-nome'), f, 'Digite o nome como está impresso no cartão.');
+    if (!documentoValido(doc)) return invalido($('cartao-documento'), f, 'Digite um CPF ou CNPJ válido do titular do cartão.');
+    const botao = f.querySelector('button[type=submit]');
+    ocupado(botao, true, 'Processando...');
+    let token;
+    try {
+      token = await mp.fields.createCardToken({ cardholderName: nome, identificationType: doc.length === 11 ? 'CPF' : 'CNPJ', identificationNumber: doc });
+    } catch (e) {
+      ocupado(botao, false);
+      console.warn('token do cartão:', e);
+      return erroForm(f, 'Confira os dados do cartão (número, validade e código) e tente de novo.');
+    }
+    if (!token || !token.id) { ocupado(botao, false); return erroForm(f, 'Não conseguimos ler o cartão. Confira os dados e tente de novo.'); }
+    const credito = cartao.tipo === 'credit_card';
+    await enviar(f, cartao.tipo, {
+      token: token.id,
+      payment_method_id: cartao.metodo.id,
+      issuer_id: cartao.emissor,
+      installments: credito ? Number($('cartao-parcelas').value || 1) : 1,
+      transaction_amount: valor(),
+      payer: { email: perfil.email || '', identification: { type: doc.length === 11 ? 'CPF' : 'CNPJ', number: doc } },
+      device_id: window.MP_DEVICE_SESSION_ID || null
+    }, botao);
   }
 
   function semPlataforma(texto) {
+    checkout.hidden = true;
     carregando.innerHTML = '';
-    brickEl.hidden = true;
+    $('pagar-etapas').hidden = true;
     const caixa = $('pagar-sem-plataforma');
     if (texto) caixa.querySelector('p').textContent = texto;
     caixa.hidden = false;
-    $('pagar-mp').setAttribute('data-primario', '');
-    $('pagar-mp').removeAttribute('data-secundario');
+    $('linha-pagar-mp').hidden = true;
   }
 
-  // O Brick chama aqui ao clicar em "Pagar". Resolve sempre: quem mostra o resultado é a página.
-  async function enviar(tipo, dados) {
+  async function enviar(form, tipo, dados, botao = form.querySelector('button[type=submit]')) {
     mostrarErro('');
+    if (botao.getAttribute('aria-busy') !== 'true') ocupado(botao, true, 'Processando...');
     try {
       const r = await api('checkout', { ...alvo, acao: 'pagar_plataforma', tipo, dados, chave: crypto.randomUUID() });
-      await desmontar();
+      ocupado(botao, false);
       mostrarResultado(r);
     } catch (e) {
+      ocupado(botao, false);
       if (e.dados && ['cupom_alterado', 'valor_alterado'].includes(e.dados.codigo)) {
         if (e.dados.valor_final != null) cupom.atualizar(e.dados);
         else await recarregarResumo();
-        cupom.mensagem(e.message, 'erro');
-        montarBrick();
+        atualizarValor();
+        erroForm(form, e.message + ' Confira o total no resumo.');
         return;
       }
-      mostrarErro(e.message);
+      erroForm(form, e.message);
       if (e.status === 409 && e.dados && e.dados.codigo !== 'pagamento_em_analise') await recarregarResumo();
-      throw e; // o Brick volta ao formulário para tentar de novo
     }
   }
 
   async function recarregarResumo() {
-    try { cupom.atualizar(await api('checkout', { ...alvo, acao: 'resumo' })); } catch (_) { /* a mensagem de erro já está na tela */ }
+    try { cupom.atualizar(await api('checkout', { ...alvo, acao: 'resumo' })); atualizarValor(); } catch (_) { /* a mensagem de erro já está na tela */ }
+  }
+
+  // Volta para o formulário (outra forma de pagamento ou nova tentativa)
+  function mostrarFormulario() {
+    if (parar) parar();
+    resultado.hidden = true;
+    resultado.innerHTML = '';
+    checkout.hidden = false;
+    $('linha-pagar-mp').hidden = false;
+    const atual = document.querySelector('input[name=metodo]:checked');
+    escolher(atual ? atual.value : 'pix');
+    document.getElementById('titulo-forma').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
   // ===================================================================
@@ -178,9 +376,10 @@
   // ===================================================================
   function mostrarResultado(r) {
     if (parar) parar();
-    brickEl.hidden = true;
+    checkout.hidden = true;
     $('pagar-sem-plataforma').hidden = true;
     resultado.hidden = false;
+    etapa(3);
     if (r.status === 'approved' || r.resultado === 'pago') return aprovado(r);
     if (r.status === 'pending' && r.pix) return pix(r);
     if (r.status === 'pending' && r.boleto) return boleto(r);
@@ -197,10 +396,11 @@
     resultado.focus();
     $('linha-pagar-mp').hidden = tom === 'ok';
     const outra = resultado.querySelector('[data-outra-forma]');
-    if (outra) outra.addEventListener('click', () => montarBrick());
+    if (outra) outra.addEventListener('click', () => mostrarFormulario());
   }
 
   function aprovado(r) {
+    etapa(4); // as três etapas concluídas
     $('linha-pagar-mp').hidden = true;
     $('bloco-cupom').querySelectorAll('button, input').forEach((x) => { x.disabled = true; });
     painel('ok', 'aprovar', 'Pagamento aprovado!',
@@ -264,7 +464,7 @@
 
   function recusado(r) {
     painel('perigo', 'alerta', 'Pagamento não aprovado',
-      `<p>${esc(motivoRecusa(r.status_detalhe))}</p><p class="nota">Nada foi cobrado. Você pode tentar de novo com outro cartão, Pix ou boleto.</p>`,
+      `<p>${esc(motivoRecusa(r.status_detalhe))}</p><p class="nota">Nada foi cobrado. Você pode tentar de novo com outro cartão ou com Pix.</p>`,
       `<button type="button" data-outra-forma data-primario>${icone('recarregar')} Tentar de novo</button>`);
   }
 
