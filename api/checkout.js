@@ -276,7 +276,7 @@ async function pagarNaPlataforma(res, db, { pag, corpo, usuario, perfil, documen
     notificacao: publica ? publica + '/api/mp-webhook?source_news=webhooks' : null,
     venceEm: prazoBlack
   });
-  const mp = await criarPagamento(corpoMp, 'cmk-pay-' + pag.id + '-' + corpo.chave, process.env, corpo.dados && corpo.dados.device_id);
+  const mp = await criarPagamento(corpoMp, 'cmk-pay-' + pag.id + '-' + corpo.chave);
   // mesmo caminho do webhook: o banco decide (valor, aprovação da CMK, duplicidade)
   const resultado = await aplicarNoBanco(db, pag.id, mp, 'plataforma');
   return json(res, 200, { ok: true, ...dadosParaCliente(mp), resultado, pagamento_id: pag.id });

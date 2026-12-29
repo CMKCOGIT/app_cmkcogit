@@ -469,8 +469,8 @@ pagamento, dados, confirmação — com o resumo do pedido e o cupom à direita.
 - **Cartão (crédito até 12x ou débito):** número, validade e código ficam em **Secure Fields** do MercadoPago.js
   (campos em iframe, estilizados como os campos da CMK). A bandeira e as parcelas (`getPaymentMethods`,
   `getInstallments`) aparecem sozinhas; o cliente digita só o nome impresso e o CPF/CNPJ do titular (exigência do
-  Mercado Pago). O navegador troca o cartão por um token de uso único e envia também o identificador do aparelho
-  (`X-meli-session-id`), que ajuda a análise antifraude a aprovar.
+  Mercado Pago). O navegador troca o cartão por um token de uso único; o SDK anexa ao token a identificação do aparelho
+  (antifraude do Mercado Pago, que ajuda a aprovar cartões).
 - **Sem endereço:** o serviço da CMK é todo online, então a página não pede CEP nem endereço. Por isso o **boleto** não
   está nesta página (o boleto registrado do Mercado Pago exige endereço): quem quiser boleto usa o link "Prefere pagar
   pelo site do Mercado Pago?".
@@ -488,7 +488,9 @@ pagamento, dados, confirmação — com o resumo do pedido e o cupom à direita.
   principal quando a Public Key não está configurada. Se o MercadoPago.js não carregar (ex.: bloqueador de anúncios),
   só o cartão fica indisponível: o Pix não depende dele.
 - O `vercel.json` libera no CSP os domínios do Mercado Pago (`sdk.mercadopago.com`, `*.mercadopago.com`,
-  `*.mercadolibre.com`, `*.mlstatic.com`). Se o formulário não aparecer em produção, abra o console do navegador e veja
+  `*.mercadolibre.com`, `*.mlstatic.com`). Só `/pagar.html` tem uma CSP própria com `'unsafe-inline'` em
+  `script-src` e `*.mercadolivre.com` em `img-src`: o script antifraude do Mercado Pago é injetado inline e muda a
+  cada visita (não dá para usar hash). O resto da plataforma segue com a CSP estrita. Se o formulário não aparecer em produção, abra o console do navegador e veja
   se algum domínio foi bloqueado pelo CSP.
 
 **Teste:** com as credenciais de teste (Access Token + Public Key da conta vendedora de teste), pague uma cobrança com o
