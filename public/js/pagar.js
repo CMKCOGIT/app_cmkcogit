@@ -6,7 +6,9 @@
 //    QR Code, que esta página mostra.
 //  - Cartão: número, validade e código ficam em "Secure Fields" do MercadoPago.js (campos
 //    em iframe, estilizados como os nossos). O navegador troca o cartão por um token de uso
-//    único e só o token vai para o servidor: a CMK nunca vê o número do cartão.
+//    único e só o token vai para o servidor: a CMK nunca vê o número do cartão. O SDK também
+//    anexa ao token a identificação do aparelho (antifraude); por isso /pagar.html tem uma CSP
+//    própria que deixa rodar o script dela (vercel.json).
 // A confirmação é sempre do servidor (/api/verificar-pagamento), nunca do navegador.
 // Boleto (que exige endereço) e a falta da Public Key (MP_PUBLIC_KEY): "Prefere pagar pelo
 // site do Mercado Pago?" leva ao Checkout Pro.
@@ -319,8 +321,7 @@
       issuer_id: cartao.emissor,
       installments: credito ? Number($('cartao-parcelas').value || 1) : 1,
       transaction_amount: valor(),
-      payer: { email: perfil.email || '', identification: { type: doc.length === 11 ? 'CPF' : 'CNPJ', number: doc } },
-      device_id: window.MP_DEVICE_SESSION_ID || null
+      payer: { email: perfil.email || '', identification: { type: doc.length === 11 ? 'CPF' : 'CNPJ', number: doc } }
     }, botao);
   }
 
